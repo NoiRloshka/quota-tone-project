@@ -1,20 +1,95 @@
-let data=null,page=0,selectedChain=null,markedAccounts=new Set();const $=s=>document.querySelector(s);const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const money=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(n)+' ₸';
-function navigate(id){document.querySelectorAll('.view,.nav').forEach(x=>x.classList.remove('active'));$('#'+id).classList.add('active');document.querySelector(`.nav[data-view="${id}"]`).classList.add('active');$('#breadcrumb').textContent={overview:'Обзор',routes:'Маршруты',transactions:'Транзакции',network:'Связи счетов',crypto:'Криптосвязи',quality:'Качество',method:'Как это работает'}[id];stopReplay();if(data&&id==='overview')showRoute(activeCase);if(data&&id==='routes'){renderCase();showRoute(activeCase)};if(id==='network') drawGraph();window.scrollTo(0,0)}
-document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>navigate(b.dataset.view));document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>navigate(b.dataset.go));
-function renderRows(){if(!data)return;let term=$('#search').value.toLowerCase();let f=$('#filter').value;let rows=data.rows.filter(r=>[r.transaction_id,r.sender_account,r.receiver_account,r.timestamp].some(x=>x.toLowerCase().includes(term))&&(f==='all'||(f==='high'?r.risk_score>=70:f==='medium'?r.risk_score>=40&&r.risk_score<70:r.risk_score<40))).sort((a,b)=>b.risk_score-a.risk_score);let pages=Math.max(1,Math.ceil(rows.length/25));page=Math.min(page,pages-1);$('#count').textContent=`Найдено: ${rows.length}`;$('#table-empty').style.display=rows.length?'none':'block';$('#table-empty').textContent='Ничего не найдено.';$('#rows').innerHTML=rows.slice(page*25,page*25+25).map(r=>`<tr data-id="${esc(r.transaction_id)}" tabindex="0"><td><b>${esc(r.transaction_id)}</b></td><td>${esc(r.sender_account)} → ${esc(r.receiver_account)}</td><td>${esc(r.timestamp)}</td><td>${money(r.amount)}</td><td><span class="pill ${r.risk_score>=70?'risk-high':r.risk_score>=40?'risk-medium':'risk-low'}">${r.risk_score} · ${esc(r.risk_level)}</span></td><td>${esc(r.reasons[0])}</td></tr>`).join('');$('#rows').querySelectorAll('tr').forEach(row=>{row.onclick=()=>inspect(row.dataset.id);row.onkeydown=e=>{if(e.key==='Enter')row.click()}});$('#pagination').innerHTML=`<button id="prev" ${page===0?'disabled':''}>←</button><span>${page+1} / ${pages}</span><button id="next" ${page>=pages-1?'disabled':''}>→</button>`;$('#prev').onclick=()=>{page--;renderRows()};$('#next').onclick=()=>{page++;renderRows()}}
+let data=null,page=0,selectedChain=null,markedAccounts=new Set();const $=s=>document.querySelector(s);const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const plainReason=s=>String(s).replace('Isolation Forest, процентиль необычности','Необычность среди операций, процентиль');const money=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(n)+' ₸';
+function navigate(id,fromGuide=false){
+ if(!data&&id!=='overview')return
+ if(!fromGuide)closeGuide()
+ stopReplay()
+ document.querySelectorAll('.view,.nav').forEach(x=>{x.classList.remove('active');x.removeAttribute('aria-current')})
+ $('#'+id).classList.add('active')
+ const nav=document.querySelector(`.nav[data-view="${id}"]`);nav.classList.add('active');nav.setAttribute('aria-current','page')
+ $('#breadcrumb').textContent={overview:'Обзор',routes:'Расследования',transactions:'Операции',network:'Карта связей',crypto:'Криптосвязи',quality:'Качество модели',method:'Методика'}[id]
+ if(['crypto','quality','method'].includes(id))$('#advanced-nav').open=true
+ if(data&&id==='routes'){renderCase();showRoute(activeCase)}
+ if(data&&id==='network')drawGraph()
+ window.scrollTo(0,0)
+}
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>navigate(b.dataset.view));
+
+function renderRows(){if(!data)return;let term=$('#search').value.toLowerCase();let f=$('#filter').value;let rows=data.rows.filter(r=>[r.transaction_id,r.sender_account,r.receiver_account,r.timestamp].some(x=>x.toLowerCase().includes(term))&&(f==='all'||(f==='high'?r.risk_score>=70:f==='medium'?r.risk_score>=40&&r.risk_score<70:r.risk_score<40))).sort((a,b)=>b.risk_score-a.risk_score);let pages=Math.max(1,Math.ceil(rows.length/25));page=Math.min(page,pages-1);$('#count').textContent=`Найдено: ${rows.length}`;$('#table-empty').style.display=rows.length?'none':'block';$('#table-empty').textContent='Ничего не найдено.';$('#rows').innerHTML=rows.slice(page*25,page*25+25).map(r=>`<tr data-id="${esc(r.transaction_id)}" tabindex="0"><td><b>${esc(r.transaction_id)}</b></td><td>${esc(r.sender_account)} → ${esc(r.receiver_account)}</td><td>${esc(r.timestamp)}</td><td>${money(r.amount)}</td><td><span class="pill ${r.risk_score>=70?'risk-high':r.risk_score>=40?'risk-medium':'risk-low'}">${r.risk_score} · ${esc(r.risk_level)}</span></td><td>${esc(plainReason(r.reasons[0]))}</td></tr>`).join('');$('#rows').querySelectorAll('tr').forEach(row=>{row.onclick=()=>inspect(row.dataset.id);row.onkeydown=e=>{if(e.key==='Enter')row.click()}});$('#pagination').innerHTML=`<button id="prev" ${page===0?'disabled':''}>←</button><span>${page+1} / ${pages}</span><button id="next" ${page>=pages-1?'disabled':''}>→</button>`;$('#prev').onclick=()=>{page--;renderRows()};$('#next').onclick=()=>{page++;renderRows()}}
 $('#search').oninput=$('#filter').onchange=()=>{page=0;renderRows()};$('#download').onclick=()=>{if(!data){alert('Сначала загрузите данные.');return}let csv='transaction_id,risk_score\n'+data.rows.map(r=>`${'"'+r.transaction_id.replace(/"/g,'""')+'"'},${r.risk_score}`).join('\n')+'\n';const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='results.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
 $('#account').onchange=()=>openAccount($('#account').value);$('#depth').onchange=drawGraph;
-function drawGraph(){if(!data||!$('#account').value)return;$('#summary-result').textContent='';renderMarks();let center=$('#account').value, depth=Number($('#depth').value), visited=new Set([center]),frontier=new Set([center]);for(let i=0;i<depth;i++){let next=new Set();data.rows.forEach(r=>{if(frontier.has(r.sender_account))next.add(r.receiver_account);if(frontier.has(r.receiver_account))next.add(r.sender_account)});next.forEach(x=>visited.add(x));frontier=next}let all=[...visited], preferred=selectedChain&&selectedChain.accounts.includes(center)?selectedChain.accounts:[], nodes=[...new Set([center,...preferred,...all])].slice(0,35), set=new Set(nodes), edges=data.rows.filter(r=>set.has(r.sender_account)&&set.has(r.receiver_account)).sort((a,b)=>Number(!!(selectedChain&&selectedChain.transactions.includes(b.transaction_id)))-Number(!!(selectedChain&&selectedChain.transactions.includes(a.transaction_id)))).slice(0,100);let pos=Object.create(null);nodes.forEach((n,i)=>{let angle=2*Math.PI*(i-1)/Math.max(nodes.length-1,1);pos[n]=i===0?[425,270]:[425+300*Math.cos(angle),270+205*Math.sin(angle)]});let svg='<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="20" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8" fill="#a9a69d"/></marker></defs>';edges.forEach(e=>{let [x,y]=pos[e.sender_account], [x2,y2]=pos[e.receiver_account];let chosen=selectedChain&&selectedChain.transactions.includes(e.transaction_id);svg+=`<line x1="${x}" y1="${y}" x2="${x2}" y2="${y2}" stroke="${chosen?'#c16a4d':'#aaa79d'}" stroke-width="${chosen?4:1}" stroke-opacity="${chosen?1:selectedChain?.transactions?.length?0.18:0.5}" marker-end="url(#arrow)"><title>${esc(e.transaction_id)} · ${money(e.amount)} · ${esc(e.timestamp)}</title></line>`});nodes.forEach(n=>{let [x,y]=pos[n],score=data.accounts[n].risk_score,color=score>=70?'#bf654f':score>=40?'#bd9658':'#7c9b86';svg+=`<g class="node" data-id="${esc(n)}" style="cursor:pointer"><circle cx="${x}" cy="${y}" r="${n===center?18:12}" fill="${color}"/><text x="${x}" y="${y+30}" fill="currentColor" text-anchor="middle" font-size="13">${esc(n)}</text></g>`});$('#graph').innerHTML=svg;$('#graph').querySelectorAll('.node').forEach(n=>n.onclick=()=>{openAccount(n.dataset.id)});if(selectedChain){
- const trail=document.createElement('div')
- trail.innerHTML=selectedChain.transactions.map(id=>`<button class="text-link" data-tx="${esc(id)}">${esc(id)}</button>`).join(' → ')
- $('#marked').append(trail)
+let selectedGroup=null
+function drawGraph(){
+ if(!data||!$('#account').value)return
+ $('#summary-result').textContent='';renderMarks()
+ const center=$('#account').value, depth=Number($('#depth').value)
+ const mode=selectedChain?'route':selectedGroup?'group':'neighbors'
+ const distance=new Map([[center,0]])
+ for(let hop=1;hop<=depth;hop++){
+  for(const r of data.rows){
+   if(distance.get(r.sender_account)===hop-1&&!distance.has(r.receiver_account))distance.set(r.receiver_account,hop)
+   if(distance.get(r.receiver_account)===hop-1&&!distance.has(r.sender_account))distance.set(r.sender_account,hop)
+  }
+ }
+ let all=mode==='route'?[...new Set(selectedChain.accounts)]:mode==='group'?selectedGroup.accounts:[...distance.keys()]
+ const priority=(a,b)=>(distance.get(a)??99)-(distance.get(b)??99)||data.accounts[b].risk_score-data.accounts[a].risk_score||a.localeCompare(b)
+ const nodes=mode==='route'?all.slice(0,18):[center,...all.filter(x=>x!==center).sort(priority)].slice(0,18)
+ const set=new Set(nodes), pos=new Map()
+ if(mode==='route'){
+  // Ordered path; close a loop by drawing its final arrow back to the start.
+  nodes.forEach((n,i)=>pos.set(n,[100+650*(i%5)/Math.min(4,Math.max(1,nodes.length-1)),100+Math.floor(i/5)*115]))
+ }else{
+  const rings=mode==='neighbors'&&depth===2
+  nodes.filter(n=>n!==center).forEach((n,i)=>{
+   const others=nodes.filter(x=>x!==center&&(!rings||distance.get(x)===distance.get(n)))
+   const angle=2*Math.PI*others.indexOf(n)/others.length-Math.PI/2
+   const radius=rings&&distance.get(n)===1?.53:1
+   pos.set(n,[425+310*radius*Math.cos(angle),270+192*radius*Math.sin(angle)])
+  });pos.set(center,[425,270])
+ }
+ const edges=data.rows.filter(r=>set.has(r.sender_account)&&set.has(r.receiver_account)&&(mode!=='route'||selectedChain.transactions.includes(r.transaction_id)))
+ const grouped=new Map()
+ for(const r of edges){
+  const key=JSON.stringify([r.sender_account,r.receiver_account]),list=grouped.get(key)||[]
+  list.push(r);grouped.set(key,list)
+ }
+ const visible=[...grouped.values()].sort((a,b)=>Math.max(...b.map(r=>r.risk_score))-Math.max(...a.map(r=>r.risk_score))).slice(0,60)
+ const svg=$('#graph');svg.setAttribute('viewBox','0 0 850 540')
+ let html='<defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0L9 4.5L0 9Z" fill="var(--muted)"/></marker></defs>'
+ visible.forEach((list,index)=>{
+  const e=list[0],[x,y]=pos.get(e.sender_account),[x2,y2]=pos.get(e.receiver_account)
+  const dx=x2-x,dy=y2-y,len=Math.hypot(dx,dy),ux=len?dx/len:0,uy=len?dy/len:0
+  const reverse=grouped.has(JSON.stringify([e.receiver_account,e.sender_account]))
+  const curve=len&&reverse?26:0
+  const path=len?`M${x+ux*22},${y+uy*22} Q${(x+x2)/2-uy*curve},${(y+y2)/2+ux*curve} ${x2-ux*25},${y2-uy*25}`:`M${x-13},${y-14} C${x-65},${y-80} ${x+65},${y-80} ${x+13},${y-14}`
+  const label=`${e.sender_account} → ${e.receiver_account}: ${list.length} перев.`
+  html+=`<g class="edge" role="button" tabindex="0" aria-label="${esc(label)}" data-edge="${index}"><path d="${path}" fill="none" stroke="transparent" stroke-width="18"/><path d="${path}" fill="none" stroke="${mode==='route'?'var(--copper)':'var(--muted)'}" stroke-opacity="${mode==='route'?1:.72}" stroke-width="${mode==='route'?3:1.5+Math.min(2,list.length/4)}" marker-end="url(#arrow)"/><title>${esc(label)}</title></g>`
+ })
+ nodes.forEach(n=>{
+  const [x,y]=pos.get(n),score=data.accounts[n].risk_score,color=score>=70?'#bf654f':score>=40?'#bd9658':'#7c9b86'
+  html+=`<g class="node" data-id="${esc(n)}" tabindex="0" role="button" aria-label="Счёт ${esc(n)}, риск ${score}"><circle cx="${x}" cy="${y}" r="19" fill="${color}" stroke="${n===center?'var(--accent)':'var(--paper)'}" stroke-width="${n===center?4:2}"/><text x="${x}" y="${y+4}" fill="#102521" font-weight="700" text-anchor="middle" font-size="12">${score}</text><text x="${x}" y="${y+34}" fill="currentColor" text-anchor="middle" font-size="12">${esc(n.length>16?n.slice(0,13)+'…':n)}</text><title>${esc(n)}</title></g>`
+ })
+ svg.innerHTML=html
+ const bind=(el,action)=>{el.onclick=action;el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();action()}}}
+ svg.querySelectorAll('.node').forEach(n=>bind(n,()=>openAccount(n.dataset.id)))
+ svg.querySelectorAll('.edge').forEach(el=>bind(el,()=>{
+  const list=visible[+el.dataset.edge]
+  if(list.length===1){inspect(list[0].transaction_id);return}
+  $('#edge-list').innerHTML=`<h2>Переводы между счетами (${list.length})</h2>`+list.slice(0,30).map(r=>`<button class="entry" data-tx="${esc(r.transaction_id)}"><b>${esc(r.transaction_id)}</b><span>${esc(r.timestamp)}</span><span>${money(r.amount)}</span></button>`).join('')+(list.length>30?'<p>Показаны первые 30. Остальные доступны в разделе «Операции».</p>':'')
+  $('#edge-list').hidden=false;$('#edge-list').scrollIntoView({block:'nearest'})
+ }))
+ $('#edge-list').hidden=true
+ $('#graph-context').innerHTML=`<div class="graph-context"><span>${mode==='route'?'Маршрут расследования':mode==='group'?'Группа '+selectedGroup.id:'Окружение счёта'} · ${nodes.length} из ${all.length} счетов · ${visible.length} связей</span>${mode!=='neighbors'?'<button class="text-link" id="show-neighbors">Показать окружение →</button>':''}</div>`
+ if($('#show-neighbors'))$('#show-neighbors').onclick=()=>openAccount(center)
+ $('#depth').disabled=mode!=='neighbors'
+ $('#mark-account').textContent=markedAccounts.has(center)?'✓ Отмечено для проверки':'Отметить для проверки'
+ const a=data.accounts[center],group=data.communities.find(g=>g.accounts.includes(center))
+ $('#account-detail').innerHTML=`<h2>${esc(center)}</h2><p><span class="pill risk-${a.risk_score>=70?'high':a.risk_score>=40?'medium':'low'}">${a.risk_level} риск · ${a.risk_score}/100</span></p><p>Получил: ${a.incoming} перев.<br>Отправил: ${a.outgoing} перев.</p><p>${esc(plainReason(a.reasons[0]))}</p><p>Группа ${group?.id} · ${group?.size} счетов</p><p class="hint">Нажмите на счёт или стрелку, чтобы посмотреть детали.${all.length>nodes.length||grouped.size>visible.length?' Часть связей скрыта для читаемости. Полный список доступен в операциях.':''}</p>`
 }
-$('#mark-account').textContent=markedAccounts.has(center)?'✓ Отмечено для проверки':'Отметить для проверки';let a=data.accounts[center],group=data.communities.find(g=>g.accounts.includes(center));$('#account-detail').innerHTML=`<h2>${esc(center)}</h2><p>${a.risk_level} риск · <b class="score">${a.risk_score} / 100</b></p><p>Входящих: ${a.incoming}<br>Исходящих: ${a.outgoing}<br>Группа ${group?.id} · ${group?.size} счетов</p><p>${esc(a.reasons[0])}</p><p>${markedAccounts.has(center)?'Отмечен для проверки':''}</p><p>${all.length>35?'Показаны 35 из '+all.length+' связанных счетов. ':''}${edges.length===100?'Показаны первые 100 переводов. ':''}Нажмите на узел для перехода к счёту.</p>`}
-function relevant(){if(!data||!$('#account').value)throw Error('Сначала загрузите данные и выберите счёт.');let id=$('#account').value;return {id,account:data.accounts[id],session:context.session.filter(x=>x.sender_account===id||x.receiver_account===id).sort((a,b)=>b.risk_score-a.risk_score)}}
+function relevant(){if(!data||!$('#account').value)throw Error('Сначала загрузите данные и выберите счёт.');let id=$('#account').value;return {id,account:data.accounts[id],rows:data.rows.filter(x=>x.sender_account===id||x.receiver_account===id).sort((a,b)=>b.risk_score-a.risk_score)}}
 function save(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 function csvCell(value){let s=String(value??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
 $('#report').onclick=()=>{try{let {id,account,rows}=relevant();let lines=[['Счёт',id],['Оценка счёта',account.risk_score],['Примечание','Подсказка аналитику, не обвинение'],[],['transaction_id','timestamp','sender_account','receiver_account','amount','risk_score','reasons'],...rows.map(r=>[r.transaction_id,r.timestamp,r.sender_account,r.receiver_account,r.amount,r.risk_score,r.reasons.join('; ')])];save('account-report.csv','\ufeff'+lines.map(line=>line.map(csvCell).join(',')).join('\r\n'))}catch(e){alert(e.message)}};
-$('#summary').onclick=()=>{try{let {id,account,rows}=relevant();let top=rows.slice(0,3);$('#summary-result').innerHTML=`<b>Локальная сводка</b><p>${esc(id)}: оценка ${account.risk_score}/100, входящих ${account.incoming}, исходящих ${account.outgoing}. ${top.map(r=>`${esc(r.transaction_id)} (${r.risk_score}/100): ${esc(r.reasons[0])}`).join('. ')}.</p><small>Подготовлено по правилам без языковой модели. Проверьте исходные операции.</small>`}catch(e){alert(e.message)}};
+$('#summary').onclick=()=>{try{let {id,account,rows}=relevant();let top=rows.slice(0,3);$('#summary-result').innerHTML=`<b>Локальная сводка</b><p>${esc(id)}: оценка ${account.risk_score}/100, входящих ${account.incoming}, исходящих ${account.outgoing}. ${top.map(r=>`${esc(r.transaction_id)} (${r.risk_score}/100): ${esc(plainReason(r.reasons[0]))}`).join('. ')}.</p><small>Подготовлено по правилам без языковой модели. Проверьте исходные операции.</small>`}catch(e){alert(e.message)}};
 async function post(path,body){let r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),result=await r.json();if(!r.ok)throw Error(result.error);return result}
 $('#ai-summary').onclick=async()=>{
  let context=data,chosen=$('#account').value
@@ -30,12 +105,78 @@ $('#ai-summary').onclick=async()=>{
  }catch(e){if(context===data&&chosen===$('#account').value)$('#summary-result').textContent=e.message}
  finally{$('#ai-summary').disabled=false}
 };
-$('#crypto-file').onchange=async e=>{const initial=data;try{if(!data)throw Error('Сначала загрузите банковские операции.');if(!e.target.files[0])return;let context=data;let out=await post('/crypto',{csv:await e.target.files[0].text(),session:context.session});if(context!==data)return;let rows=out.rows;$('#crypto-result').classList.remove('empty');$('#crypto-result').innerHTML=`<p>Загружено связей: ${rows.length}. Тип и направление указаны в файле; это учебные данные.</p>${cryptoGraph(rows)}<div class="table-wrap"><table><thead><tr><th>Время</th><th>Откуда</th><th>Куда</th><th>Сумма</th></tr></thead><tbody>${rows.slice(0,100).map(r=>`<tr><td>${esc(r.timestamp)}</td><td>${esc(r.from_type)}: ${esc(r.from_id)}</td><td>${esc(r.to_type)}: ${esc(r.to_id)}</td><td>${esc(r.amount)} ${esc(r.asset)}</td></tr>`).join('')}</tbody></table></div>`}catch(err){if(initial===data)$('#crypto-result').textContent=err.message}finally{e.target.value=''}};
+async function showCrypto(csv,source){
+ const initial=data
+ try{
+  if(!data)throw Error('Сначала загрузите банковские операции.')
+  const out=await post('/crypto',{csv,session:data.session})
+  if(initial!==data)return
+  const rows=out.rows
+  $('#crypto-result').classList.remove('empty')
+  $('#crypto-result').innerHTML=`<p>${esc(source)}. Загружено связей: ${rows.length}. Криптосвязи не меняют оценки банковских операций.</p>${cryptoGraph(rows)}<div class="table-wrap"><table><thead><tr><th>Время</th><th>Откуда</th><th>Куда</th><th>Сумма</th></tr></thead><tbody>${rows.slice(0,100).map(r=>`<tr><td>${esc(r.timestamp)}</td><td>${esc(r.from_type)}: ${esc(r.from_id)}</td><td>${esc(r.to_type)}: ${esc(r.to_id)}</td><td>${esc(r.amount)} ${esc(r.asset)}</td></tr>`).join('')}</tbody></table></div>${rows.length>100?'<p>В таблице показаны первые 100 записей.</p>':''}`
+ }catch(err){if(initial===data)$('#crypto-result').textContent=err.message}
+}
+$('#crypto-file').onchange=async e=>{
+ const file=e.target.files[0];e.target.value=''
+ if(!file)return
+ if(file.size>4000000){$('#crypto-result').textContent='Файл больше 4 МБ.';return}
+ await showCrypto(await file.text(),'Учебные связи из файла')
+}
+$('#crypto-demo').onclick=()=>{
+ if(!data)return
+ const r=data.rows.find(r=>r.sender_account!==r.receiver_account)||data.rows[0]
+ const csv=['timestamp,from_type,from_id,to_type,to_id,amount,asset',
+  [r.timestamp,'bank',r.receiver_account,'wallet','DEMO_WALLET_1','25','USDT'].join(','),
+  [r.timestamp,'wallet','DEMO_WALLET_1','wallet','DEMO_WALLET_2','20','USDT'].join(',')].join('\n')
+ showCrypto(csv,'Искусственно добавленные связи для демонстрации, отсутствуют в исходном CSV')
+}
+$('#show-model').onclick=async()=>{
+ try{
+  const response=await fetch('/model_evaluation.json',{cache:'no-store'})
+  if(!response.ok)throw Error('Отчёт эксперимента не найден. Запустите python3 model_experiment.py.')
+  const m=await response.json(),pct=x=>(100*x).toFixed(1)+'%'
+  $('#model-result').innerHTML=`<p>Отдельный тест: ${m.test_rows} искусственных операций. Обучение: ${m.train_rows}, настройка: ${m.validation_rows}.</p><div class="table-wrap"><table><thead><tr><th>Модель</th><th>Точность</th><th>Полнота</th><th>F1</th></tr></thead><tbody><tr><td>Текущая</td><td>${pct(m.test_baseline.precision)}</td><td>${pct(m.test_baseline.recall)}</td><td>${pct(m.test_baseline.f1)}</td></tr><tr><td>Экспериментальная</td><td>${pct(m.test_challenger.precision)}</td><td>${pct(m.test_challenger.recall)}</td><td>${pct(m.test_challenger.f1)}</td></tr></tbody></table></div><p>Экспериментальная модель находит больше размеченных случаев, но создаёт больше ложных тревог. Она не включена в оценки для жюри.</p>`
+ }catch(e){$('#model-result').textContent=e.message}
+}
+
 $('#labels-file').onchange=async e=>{const initial=data;try{if(!data)throw Error('Сначала загрузите операции.');if(!e.target.files[0])return;let context=data;let m=await post('/metrics',{csv:await e.target.files[0].text(),session:context.session});if(context!==data)return;const pct=x=>x===null?'не определён':(x*100).toFixed(1)+'%';$('#quality-result').classList.remove('empty');$('#quality-result').innerHTML=`<p>Метки: ${m.labeled} из ${m.total} операций. Порог риска: 70.</p><p>Точность (precision): <b>${pct(m.precision)}</b> · Полнота (recall): <b>${pct(m.recall)}</b> · F1: <b>${pct(m.f1)}</b></p><p>Верно отмечены: ${m.tp} · ложные тревоги: ${m.fp}<br>Пропущены: ${m.fn} · верно не отмечены: ${m.tn}</p><p>Метрики относятся только к предоставленной разметке; источник меток следует указать в отчёте.</p>`}catch(err){if(initial===data)$('#quality-result').textContent=err.message}finally{e.target.value=''}};
 
-function cryptoGraph(rows){let keys=[...new Set(rows.flatMap(r=>[r.from_type+':'+r.from_id,r.to_type+':'+r.to_id]))].slice(0,20),pos=Object.create(null);keys.forEach((k,i)=>{let a=2*Math.PI*i/Math.max(keys.length,1);pos[k]=[400+300*Math.cos(a),200+150*Math.sin(a)]});let lines=rows.filter(r=>pos[r.from_type+':'+r.from_id]&&pos[r.to_type+':'+r.to_id]).slice(0,50).map(r=>{let a=pos[r.from_type+':'+r.from_id],b=pos[r.to_type+':'+r.to_id];return `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#a8a69c" marker-end="url(#crypto-arrow)"><title>${esc(r.amount)} ${esc(r.asset)}</title></line>`}).join('');let nodes=keys.map(k=>{let [x,y]=pos[k],wallet=k.startsWith('wallet:');return `<circle cx="${x}" cy="${y}" r="12" fill="${wallet?'#c16a4d':'#7c9b86'}"/><text x="${x}" y="${y+28}" text-anchor="middle" fill="currentColor" font-size="13">${esc(k)}</text>`}).join('');return `<svg viewBox="0 0 800 400" role="img" aria-label="Граф учебных связей счетов и кошельков" style="width:100%"><defs><marker id="crypto-arrow" markerWidth="8" markerHeight="8" refX="20" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8" fill="#a8a69c"/></marker></defs>${lines}${nodes}</svg><p>Зелёный — счёт; терракотовый — кошелёк. Показаны до 20 узлов и 50 связей.</p>`}
+function cryptoGraph(rows){
+ const cryptoKeys=[...new Set(rows.flatMap(r=>[r.from_type+':'+r.from_id,r.to_type+':'+r.to_id]))].slice(0,12)
+ const bankIds=new Set(cryptoKeys.filter(k=>k.startsWith('bank:')).map(k=>k.slice(5)))
+ const nearby=data.rows.filter(r=>bankIds.has(r.sender_account)||bankIds.has(r.receiver_account)).sort((a,b)=>b.risk_score-a.risk_score)
+ const keys=[...new Set([...cryptoKeys,...nearby.flatMap(r=>['bank:'+r.sender_account,'bank:'+r.receiver_account])])].slice(0,16)
+ const pos=new Map()
+ keys.forEach((k,i)=>{const angle=2*Math.PI*i/Math.max(keys.length,1)-Math.PI/2;pos.set(k,[400+290*Math.cos(angle),220+154*Math.sin(angle)])})
+ function line(from,to,kind,label){
+  const a=pos.get(from),b=pos.get(to);if(!a||!b||from===to)return ''
+  const dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy)
+  return `<line x1="${a[0]+dx/len*15}" y1="${a[1]+dy/len*15}" x2="${b[0]-dx/len*18}" y2="${b[1]-dy/len*18}" stroke="${kind==='crypto'?'var(--copper)':'var(--accent)'}" stroke-width="${kind==='crypto'?2.5:1.5}" ${kind==='crypto'?'stroke-dasharray="5 4"':''} marker-end="url(#crypto-arrow-${kind})"><title>${esc(label)}</title></line>`
+ }
+ const unique=new Map()
+ for(const r of nearby)if(pos.has('bank:'+r.sender_account)&&pos.has('bank:'+r.receiver_account)){
+  const key=JSON.stringify([r.sender_account,r.receiver_account])
+  unique.set(key,r)
+ }
+ let links=[...unique.values()].slice(0,30).map(r=>line('bank:'+r.sender_account,'bank:'+r.receiver_account,'bank',r.sender_account+' → '+r.receiver_account)).join('')
+ links+=rows.slice(0,50).map(r=>line(r.from_type+':'+r.from_id,r.to_type+':'+r.to_id,'crypto',r.amount+' '+r.asset)).join('')
+ const nodes=keys.map(k=>{
+  const [x,y]=pos.get(k),wallet=k.startsWith('wallet:'),id=k.slice(k.indexOf(':')+1)
+  return `<g><circle cx="${x}" cy="${y}" r="13" fill="${wallet?'#c16a4d':'#7c9b86'}"/><text x="${x}" y="${y+28}" text-anchor="middle" fill="currentColor" font-size="12">${esc(id.length>18?id.slice(0,15)+'…':id)}</text><title>${esc(k)}</title></g>`
+ }).join('')
+ return `<div class="crypto-graph"><svg viewBox="0 0 800 440" role="img" aria-label="Банковские переводы и явно указанные учебные криптосвязи"><defs><marker id="crypto-arrow-bank" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8" fill="var(--accent)"/></marker><marker id="crypto-arrow-crypto" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8" fill="var(--copper)"/></marker></defs>${links}${nodes}</svg></div><p>Зелёные линии: банковские переводы. Пунктир: явно заданные криптосвязи. До 16 узлов; суммы разных активов не складываются.</p>`
+}
 
-function renderCommunities(){if(!data)return;let groups=data.communities;let box=$('#community-list');box.innerHTML=`<div class="chains-head"><div><h2>Сообщества счетов</h2><p>Группы по структуре переводов; принадлежность к группе не означает сговор</p></div><span>Групп: ${data.communities.length}</span></div><div class="chain-list">${groups.map(g=>`<button class="chain" data-node="${esc(g.accounts[0])}"><b>Группа ${g.id} · ${g.size} счетов</b><span>${esc(g.accounts.slice(0,3).join(', '))}${g.size>3?' …':''}</span></button>`).join('')}</div>`;box.querySelectorAll('[data-node]').forEach(b=>b.onclick=()=>{openAccount(b.dataset.node)})}
+function renderCommunities(){
+ if(!data)return
+ const box=$('#community-list'),groups=data.communities
+ box.innerHTML=`<summary>Группы связанных счетов (${groups.length})</summary><p>Связанные счётами переводы образуют группы. Это не доказывает сговор.</p><label>Выбрать группу <select id="group-select"><option value="">Выберите группу</option>${groups.map(g=>`<option value="${g.id}">Группа ${g.id} · ${g.size} счетов</option>`).join('')}</select></label>`
+ $('#group-select').onchange=e=>{
+  const group=groups.find(g=>g.id===+e.target.value)
+  if(!group)return
+  selectedGroup=group;selectedChain=null;$('#account').value=group.accounts[0];drawGraph()
+ }
+}
 
 $('#mark-account').onclick=()=>{if(!data||!$('#account').value)return;const id=$('#account').value;if(markedAccounts.has(id))markedAccounts.delete(id);else markedAccounts.add(id);drawGraph();$('#mark-account').textContent=markedAccounts.has(id)?'✓ Отмечено для проверки':'Отметить для проверки'};
 
@@ -78,8 +219,8 @@ function stopReplay(){
  if($('#play')) $('#play').innerHTML=icon('play')+' Воспроизвести'
 }
 function openAccount(id,route=null){
- $('#detail').close()
- selectedChain=route
+ if($('#detail').open)$('#detail').close()
+ selectedChain=route;selectedGroup=null
  $('#account').value=id
  navigate('network')
 }
@@ -87,37 +228,40 @@ function renderMarks(){
  $('#marked').innerHTML=Array.from(markedAccounts,id=>`<button class="outline" data-acc="${esc(id)}">✓ ${esc(id)}</button>`).join('')
 }
 function inspect(id){
- stopReplay()
+ closeGuide();stopReplay()
  const r=lookup.get(id),dlg=$('#detail');if(!r)return
- dlg.innerHTML=`<button class="outline close" aria-label="Закрыть">×</button><h2>${esc(id)}</h2>
+ const routes=data.routes.map((c,i)=>({c,i})).filter(({c})=>c.transactions.includes(id))
+ dlg.innerHTML=`<button class="outline close" aria-label="Закрыть">×</button><h2>Операция ${esc(id)}</h2>
  <p>${esc(r.timestamp)} · ${esc(r.channel)} · ${esc(r.city)}</p>
  <h1>${money(r.amount)}</h1>
- <button class="text-link" data-acc="${esc(r.sender_account)}">${esc(r.sender_account)}</button> →
- <button class="text-link" data-acc="${esc(r.receiver_account)}">${esc(r.receiver_account)}</button>
- <h2>${r.risk_level} риск · ${r.risk_score}/100</h2>
+ <p class="transfer-accounts"><button class="text-link" data-acc="${esc(r.sender_account)}">${esc(r.sender_account)}</button> → <button class="text-link" data-acc="${esc(r.receiver_account)}">${esc(r.receiver_account)}</button></p>
+ <div class="risk-card"><span class="pill risk-${r.risk_score>=70?'high':r.risk_score>=40?'medium':'low'}">${r.risk_level} риск</span><strong>${r.risk_score}<small> / 100</small></strong><meter min="0" max="100" low="40" high="69" optimum="0" value="${r.risk_score}"></meter></div>
+ <h2>Почему стоит обратить внимание</h2>
+ <ul class="reason-list">${r.reasons.map(x=>`<li>${esc(x.replace('Isolation Forest, процентиль необычности','Необычность среди операций, процентиль'))}</li>`).join('')}</ul>
+ <p>Проверьте назначение перевода и связь между участниками. Оценка не доказывает нарушение.</p>
+ ${routes.length?`<button class="primary" data-route="${routes[0].i}">Посмотреть маршрут →</button>`:`<button class="primary" data-acc="${esc(r.sender_account)}">Посмотреть связи →</button>`}
+ <details class="technical"><summary>Как рассчитаны баллы</summary>
  ${r.signals.map(x=>`<div class="part"><span>${esc(x.reason)}${(x.evidence||[]).length?`<small class="evidence">${x.evidence.map(id=>`<button class="text-link" data-tx="${esc(id)}">${esc(id)}</button>`).join(' ')}</small>`:''}</span><b>+${x.points}</b></div>`).join('')||'Нет выраженных сигналов'}
- <p>${r.history_count<3?'Недостаточно истории для сравнения привычных сумм. ':''}Предыдущих операций отправителя: ${r.history_count}.</p>
- <details><summary>Что ещё проверить</summary><p>Уточните назначение платежа и связь между участниками. Возврат долга, оплата покупки или законный расчёт могут выглядеть похоже. Оценка сама по себе не доказывает нарушение.</p></details>
- <p>Сумма баллов ограничена 100. Процентиль необычности · ${r.ml_percentile}. Оценка служит подсказкой для проверки.</p>
- ${data.routes.map((c,i)=>c.transactions.includes(id)?`<button class="outline" data-route="${i}">${c.title} · ${c.transactions.length} перев. →</button>`:'').join('')}`
+ <p>Сумма баллов ограничена 100. Процентиль необычности: ${r.ml_percentile}. Предыдущих операций отправителя: ${r.history_count}.${r.history_count<3?' Истории недостаточно для надёжного сравнения привычных сумм.':''}</p></details>
+ ${routes.slice(1).map(({c,i})=>`<button class="text-link" data-route="${i}">Другой маршрут · ${c.transactions.length} перев. →</button>`).join('')}`
  dlg.querySelector('.close').onclick=()=>dlg.close()
  if(!dlg.open)dlg.showModal()
 }
 function showRoute(index){
  stopReplay()
- const c=data.routes[index],box=$('#featured'); if($('#routes').classList.contains('active'))$('#case-workspace').prepend(box);else $('#overview-insights').after(box)
+ const c=data.routes[index],box=$('#featured'); $('#case-workspace').prepend(box)
  if(!c){box.innerHTML='<p>Совпадающих по сумме и времени переводов нет.</p>';return}
  const rows=c.transactions.map(id=>lookup.get(id)),max=rows.length
  box.innerHTML=`<div class="panel-heading"><div><h2>${c.title} · ${max} перев.</h2>
  <p>${esc(rows[0].timestamp.slice(0,10))} · ${Math.floor(c.seconds/60)} мин ${c.seconds%60} с · ${(100*c.amounts[max-1]/c.amounts[0]).toFixed(1)}% от начальной суммы</p></div>
- <button class="text-link" data-go="routes">Все маршруты (${data.routes.length}) →</button></div>
+ </div>
  <div class="track"><div class="rail">${c.accounts.map((id,i)=>`
  <button class="station" data-acc="${esc(id)}"><i></i>${esc(id)}<small>${i===0?'Начало':i===max?'Конец':'Посредник'}</small></button>
  ${i<max?`<button class="leg" data-tx="${esc(rows[i].transaction_id)}">${money(rows[i].amount)}<i></i><small>${rows[i].timestamp.slice(11)}</small></button>`:''}`).join('')}</div></div>
  <div class="controls"><button id="play" class="primary">${icon('play')} Воспроизвести</button>
  <input aria-label="Шаг маршрута" type="range" min="1" max="${max}" value="${max}" id="step"><button id="current" class="text-link"></button>
  <button id="map" class="outline">На графе →</button></div>
- <p class="hint">Совпадение сумм и времени не доказывает, что переведены те же деньги.</p>`
+ <div id="replay-story" class="replay-story" aria-live="polite"></div><p class="hint">Совпадение сумм и времени не доказывает, что переведены те же деньги.</p>`
  const step=$('#step')
  function paint(n){
   step.value=n
@@ -129,6 +273,9 @@ function showRoute(index){
   })
   $('#current').textContent=n+'/'+max+' · '+c.transactions[n-1]
   $('#current').dataset.tx=c.transactions[n-1]
+  const r=rows[n-1],prev=rows[n-2]
+  const gap=prev?Math.round((Date.parse(r.timestamp.replace(' ','T')+'Z')-Date.parse(prev.timestamp.replace(' ','T')+'Z'))/60000):0
+  $('#replay-story').textContent=prev?`${r.sender_account} получил ${money(prev.amount)}, а через ${gap} мин. отправил ${money(r.amount)} на ${r.receiver_account} (${(100*r.amount/prev.amount).toFixed(1)}% от поступления).`:`${r.sender_account} отправил ${money(r.amount)} на ${r.receiver_account} в ${r.timestamp.slice(11)}.`
  }
  paint(max)
  $('#map').onclick=()=>openAccount(c.accounts[1],c)
@@ -145,19 +292,28 @@ document.addEventListener('click',e=>{
  const el=e.target.closest('button')
  if(!el)return
  const d=el.dataset
- if(d.route!==undefined){$('#detail').close();activeCase=+d.route;navigate('routes')}
+ if(d.route!==undefined){if($('#detail').open)$('#detail').close();activeCase=+d.route;navigate('routes')}
  if(d.tx)inspect(d.tx)
  if(d.acc)openAccount(d.acc)
- if(d.go==='routes')navigate('routes');if(d.risk){$('#filter').value=d.risk;page=0;renderRows();navigate('transactions')}
+ if(d.go)navigate(d.go);if(d.risk){$('#search').value='';$('#filter').value=d.risk;page=0;renderRows();navigate('transactions')}
 })
 function render(){
  lookup=new Map(data.rows.map(r=>[r.transaction_id,r]))
  for(const k of ['transactions','accounts','high'])$('#stat-'+k).textContent=data.stats[k]
  $('#stat-amount').textContent=money(data.stats.amount)
  $('#account').innerHTML=Object.values(data.accounts).sort((a,b)=>b.risk_score-a.risk_score||a.id.localeCompare(b.id)).map(a=>`<option value="${esc(a.id)}">${esc(a.id)} · ${a.risk_score}</option>`).join('')
- $('#route-list').innerHTML=data.routes.map((c,i)=>`<button class="entry" data-route="${i}"><b>${c.title} · ${c.transactions.length} перев.</b><span>${esc(c.accounts[0])} → ${esc(c.accounts[c.accounts.length-1])}</span><span>${money(c.amounts[0])}</span><span>${Math.round(c.seconds/60)} мин →</span></button>`).join('')||'Нет маршрутов'
- $('#top-list').innerHTML=[...data.rows].sort((a,b)=>b.risk_score-a.risk_score).slice(0,6).map(r=>`<button class="entry" data-tx="${esc(r.transaction_id)}"><b>${esc(r.transaction_id)}</b><span>${esc(r.reasons[0])}</span><span>${money(r.amount)}</span><b class="pill risk-${r.risk_score>=70?'high':r.risk_score>=40?'medium':'low'}">${r.risk_score}/100</b></button>`).join('')
- renderRows();renderCommunities();drawGraph();showRoute(0);renderInsights();renderCase()
+ $('#route-list').innerHTML=data.routes.length?`<label>Выберите маршрут <select id="route-select">${data.routes.map((c,i)=>`<option value="${i}">${i+1}. ${esc(c.title)} · ${c.transactions.length} перев. · ${c.score}/100</option>`).join('')}</select></label>`:'<p class="empty">В этом файле возможные маршруты не найдены. Проверьте отдельные операции.</p>'
+ if($('#route-select'))$('#route-select').onchange=e=>{activeCase=+e.target.value;renderCase();showRoute(activeCase)}
+ $('#top-list').innerHTML=[...data.rows].sort((a,b)=>b.risk_score-a.risk_score).slice(0,3).map(r=>`<button class="entry" data-tx="${esc(r.transaction_id)}"><b>${esc(r.transaction_id)}</b><span>${esc(plainReason(r.reasons[0]))}</span><span>${money(r.amount)}</span><b class="pill risk-${r.risk_score>=70?'high':r.risk_score>=40?'medium':'low'}">${r.risk_score}/100</b></button>`).join('')
+ document.body.classList.add('ready');renderRows();renderCommunities();renderInsights()
+ $('#dataset-caption').textContent=`${$('#filename').textContent} · Проверено ${data.stats.transactions} операций.`
+ const best=data.routes.findIndex(c=>c.score>=70)
+ $('#next-title').textContent=best>=0?'Начните с возможной цепочки':data.stats.high?'Начните с операций высокого риска':'Изучите результаты'
+ $('#next-text').textContent=best>=0?`${data.routes[best].transactions.length} переводов связаны по времени и суммам. Проверьте путь денег.`:data.stats.high?`${data.stats.high} операций с высоким приоритетом проверки.`:'Высокий риск не найден. При необходимости изучите остальные операции.'
+ $('#next-case').textContent=best>=0?'Открыть расследование →':'Посмотреть операции →'
+ $('#next-case').onclick=()=>{if(best>=0){activeCase=best;navigate('routes')}else{ $('#filter').value=data.stats.high?'high':'all';$('#search').value='';page=0;renderRows();navigate('transactions')}}
+ $('#export-main').onclick=()=>$('#download').click()
+ navigate('overview')
 }
 let activeCase=0,caseNotes=new Map()
 function renderInsights(){
@@ -185,9 +341,10 @@ function renderCase(){
  const old=$('#case-fields')
  if(old)old.remove()
  if(!data||!data.routes[activeCase]){return}
+ if($('#route-select'))$('#route-select').value=activeCase
  const c=data.routes[activeCase],state=caseNotes.get(activeCase)||{status:'Новое',note:''}
- const div=document.createElement('div');div.id='case-fields'
- div.innerHTML=`<h2>Расследование ${activeCase+1}</h2><p>${esc(c.title)} · ${c.transactions.length} переводов · максимальный риск ${c.score}/100</p>
+ const div=document.createElement('div');div.id='case-fields';div.className='panel'
+ div.innerHTML=`<h2>Решение аналитика</h2><p>Оставьте заметку и выберите статус проверки.</p>
  <label>Статус <select id="case-status">${['Новое','На проверке','Требует уточнения','Объяснено','Завершено'].map(x=>`<option ${state.status===x?'selected':''}>${x}</option>`).join('')}</select></label>
  <label class="note-label">Заметка аналитика<textarea id="case-note" maxlength="2000" rows="3" placeholder="Что нужно уточнить?">${esc(state.note)}</textarea></label>
  <button id="case-print" class="outline">Подготовить отчёт для PDF</button><small> Статус и заметки живут только в текущем окне.</small>`
@@ -209,37 +366,107 @@ $('#print-report').onclick=()=>{try{let r=relevant();printSheet(r.rows,'Счёт
 let zoom=1
 function setZoom(n){zoom=Math.max(1,Math.min(2.5,n));$('#graph').style.width=(zoom*100)+'%'}
 $('#zoom-in').onclick=()=>setZoom(zoom+.25);$('#zoom-out').onclick=()=>setZoom(zoom-.25);$('#zoom-reset').onclick=()=>{setZoom(1);$('.graph-panel').scrollTo(0,0)}
-async function load(file){
+// In-line guidance: no modal overlay, no automatic scrolling during ordinary use.
+let guideIndex=-1,guideTarget=null
+const guideSteps=[
+ {view:'overview',target:'#next-action',title:'Начните с главного',text:'Здесь Trace предлагает первый шаг проверки. Четыре числа выше описывают весь набор данных.'},
+ {view:'transactions',target:'.toolbar',title:'Найдите нужную операцию',text:'Фильтр показывает риск, поиск находит ID, дату или счёт. Нажмите строку, чтобы открыть причины.'},
+ {view:'routes',target:'#route-select',title:'Проследите переводы',text:'Выберите маршрут и нажмите «Воспроизвести». На каждом шаге видны сумма, счёт и время.'},
+ {view:'network',target:'.graph-controls',title:'Изучите связи',text:'Выберите счёт и глубину. Стрелки ведут от отправителя к получателю; на них можно нажать.'},
+ {view:'overview',target:'#export-main',title:'Сохраните оценки',text:'Скачайте results.csv со всеми операциями и оценками. Это тот же результат, который виден в таблице.'}
+]
+function closeGuide(){
+ if(guideTarget)guideTarget.classList.remove('guided')
+ guideTarget=null;guideIndex=-1;$('#guide').hidden=true
+}
+function showGuide(index){
+ if(!data)return
+ if(guideTarget)guideTarget.classList.remove('guided')
+ guideIndex=index
+ const step=guideSteps[index]
+ navigate(step.view,true)
+ guideTarget=$(step.target)||$('#'+step.view)
+ guideTarget.classList.add('guided')
+ $('#guide').hidden=false
+ $('#guide-step').textContent=`Шаг ${index+1} из ${guideSteps.length}`
+ $('#guide-title').textContent=step.title
+ $('#guide-text').textContent=step.view==='routes'&&!data.routes.length?'В текущих данных нет подходящего маршрута. Следующий шаг покажет связи счетов.':step.text
+ $('#guide-back').disabled=index===0
+ $('#guide-next').textContent=index===guideSteps.length-1?'Готово':'Далее'
+ guideTarget.scrollIntoView({block:'nearest', behavior:'auto'})
+}
+$('#help').onclick=()=>{if(data)showGuide(0);else{$('#choose-file').focus();$('#dropzone').classList.add('guided');setTimeout(()=>$('#dropzone').classList.remove('guided'),1800)}}
+$('#guide-skip').onclick=()=>{closeGuide();$('#help').focus()}
+$('#guide-back').onclick=()=>{if(guideIndex>0)showGuide(guideIndex-1)}
+$('#guide-next').onclick=()=>{if(guideIndex<guideSteps.length-1)showGuide(guideIndex+1);else{closeGuide();$('#help').focus()}}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&guideIndex>=0){closeGuide();$('#help').focus()}})
+function setBusy(busy){
+ document.body.classList.toggle('busy',busy)
+ for(const id of ['choose-file','demo','case-data','replace-data','file'])$('#'+id).disabled=busy
+ $('#dropzone').setAttribute('aria-busy',String(busy))
+}
+async function load(file,source='case'){
  const request=++requestId
+ closeGuide()
  navigate('overview')
- $('#notice').textContent='Анализируем переводы…'
+ $('#notice').textContent='Читаем файл и рассчитываем оценки…'
+ setBusy(true)
  try{
-  if(file?.size>4000000)throw Error('Загрузите CSV до 4 МБ')
-  const csv=file?await file.text():await (await fetch('/demo.csv',{cache:'no-store'})).text()
+  if(file?.size>4000000)throw Error('Загрузите CSV до 4 МБ.')
+  let csv
+  if(file)csv=await file.text()
+  else{
+   const response=await fetch(source==='case'?'/demo.csv':'/sample.csv',{cache:'no-store'})
+   if(!response.ok)throw Error(source==='case'?'Файл кейса не найден. Выберите CSV на компьютере.':'Не удалось открыть учебный пример.')
+   csv=await response.text()
+  }
   const result=await post('/analyse',{csv})
   if(request!==requestId){if(result.session)post('/clear',{session:result.session}).catch(()=>{});return}
   if(data?.session)post('/clear',{session:data.session}).catch(()=>{})
-  data=result;page=0;selectedChain=null;markedAccounts.clear();caseNotes.clear();activeCase=0
+  data=result;page=0;selectedChain=null;selectedGroup=null;markedAccounts.clear();caseNotes.clear();activeCase=0
   $('#filter').value='all';$('#search').value='';$('#depth').value='1'
   $('#summary-result').textContent=''
   $('#quality-result').textContent='Загрузите метки для текущего файла.'
+  $('#quality-result').classList.add('empty')
   $('#crypto-result').textContent='Загрузите связи для текущего файла.'
-  $('#filename').textContent=file?.name||'Учебное демо'
+  $('#crypto-result').classList.add('empty')
+  $('#filename').textContent=file?.name||(source==='case'?'Файл кейса · transactions.csv':'Учебный пример')
   $('#notice').textContent=''
   render()
  }catch(err){if(request===requestId)$('#notice').textContent=err.message+(data?' Показаны предыдущие данные.':'')}
+ finally{if(request===requestId)setBusy(false)}
 }
 $('#file').onchange=e=>{if(e.target.files[0])load(e.target.files[0]);e.target.value=''}
-$('#demo').onclick=()=>load()
+$('#choose-file').onclick=$('#replace-data').onclick=()=>$('#file').click()
+$('#demo').onclick=()=>load(null,'sample')
+$('#case-data').onclick=()=>load(null,'case')
 $('#clear-data').onclick=async()=>{
  if(!data)return
  if(!confirm('Очистить текущий набор, заметки и оценки?'))return
- ++requestId;stopReplay();const previous=data
- data=null;lookup.clear();caseNotes.clear();markedAccounts.clear();selectedChain=null
- if(previous.session)await post('/clear',{session:previous.session}).catch(()=>{})
- sessionStorage.setItem('trace-empty','1');location.reload()
+ ++requestId;stopReplay();closeGuide();const previous=data
+ data=null;lookup.clear();caseNotes.clear();markedAccounts.clear();selectedChain=null;selectedGroup=null
+ if(previous.session)post('/clear',{session:previous.session}).catch(()=>{})
+ document.body.classList.remove('ready');setBusy(false)
+ $('#filename').textContent='Нет данных';$('#notice').textContent='Данные очищены.'
+ $('#detail').close();navigate('overview');$('#choose-file').focus()
 }
-$('.topbar label').onkeydown=e=>{if(e.key==='Enter')$('#file').click()}
-document.ondragover=e=>e.preventDefault()
-document.ondrop=e=>{e.preventDefault();if(e.dataTransfer.files.length)load(e.dataTransfer.files[0])}
-if(sessionStorage.getItem('trace-empty')){sessionStorage.removeItem('trace-empty');$('#notice').textContent='Данные очищены. Загрузите файл или откройте демо.'}else load()
+for(const type of ['dragenter','dragover']){
+ $('#dropzone').addEventListener(type,e=>{e.preventDefault();if(!document.body.classList.contains('busy'))$('#dropzone').classList.add('dragging')})
+}
+$('#dropzone').addEventListener('dragleave',e=>{if(!$('#dropzone').contains(e.relatedTarget))$('#dropzone').classList.remove('dragging')})
+document.addEventListener('dragover',e=>{e.preventDefault()})
+document.addEventListener('drop',e=>{
+ e.preventDefault();$('#dropzone').classList.remove('dragging')
+ if(!document.body.classList.contains('busy')&&e.dataTransfer.files.length===1)load(e.dataTransfer.files[0])
+ else if(e.dataTransfer.files.length>1)$('#notice').textContent='Выберите один CSV-файл.'
+})
+async function start(){
+ try{
+  const response=await fetch('/source.json',{cache:'no-store'})
+  if(!response.ok)throw Error()
+  const source=await response.json()
+  $('#case-data').hidden=!source.case_available
+  if(source.case_available)await load(null,'case')
+ }catch{$('#notice').textContent='Сервер недоступен. Запустите python3 app.py и обновите страницу.'}
+}
+start()
