@@ -1,32 +1,43 @@
 """Explainable, exploratory analysis of fictional transaction data."""
 import csv, io, math, random, statistics
-from bisect import bisect_left, bisect_right
+from bisect import bisect_left, bisect_right, insort
 from extras import communities
+from validation import csv_rows, identifier, amount
+from time import monotonic
 from collections import defaultdict
 from datetime import datetime, timedelta
 
 REQUIRED = ['transaction_id','timestamp','sender_account','receiver_account','amount','channel','city','sender_account_age_days']
 
 def parse_csv(text):
-    reader = csv.DictReader(io.StringIO(text.lstrip('\ufeff')))
-    if len(set(reader.fieldnames or [])) != len(reader.fieldnames or []): raise ValueError("Повтор названия колонки")
-    missing = [x for x in REQUIRED if x not in (reader.fieldnames or [])]
-    if missing: raise ValueError('Отсутствуют обязательные колонки: ' + ', '.join(missing))
     rows, ids = [], set()
-    for i, raw in enumerate(reader, 2):
-        if not any(raw.values()): continue
+    for i, raw in csv_rows(text, REQUIRED):
         try:
-            if None in raw: raise ValueError('лишние поля')
             row = {key: (raw.get(key) or '').strip() for key in REQUIRED}
-            if not all(row[k] for k in ('transaction_id','timestamp','sender_account','receiver_account')): raise ValueError('пустое обязательное поле')
-            if row['transaction_id'] in ids: raise ValueError('повтор идентификатора')
-            row['amount'] = float(row['amount'])
-            if not 0.01 <= row['amount'] <= 1e15: raise ValueError('сумма должна быть положительной')
+            for key in ('transaction_id','sender_account','receiver_account'):
+                identifier(row[key], key)
+            for key in ('channel','city'):
+                if not row[key] or len(row[key]) > 100 or any(ord(c)<32 for c in row[key]):
+                    raise ValueError(key+': заполните поле (до 100 символов)')
+            if row['transaction_id'] in ids:
+                raise ValueError('повтор идентификатора операции')
+            row['amount'] = amount(row['amount'])
+            if not row['sender_account_age_days'].isascii() or not row['sender_account_age_days'].isdigit() or len(row['sender_account_age_days'])>5:
+                raise ValueError('Возраст счёта: целое число дней от 0 до 36 500')
             row['sender_account_age_days'] = int(row['sender_account_age_days'])
-            if row['sender_account_age_days'] < 0: raise ValueError('возраст счёта меньше нуля')
-            row['_dt'] = datetime.strptime(row['timestamp'], '%Y-%m-%d %H:%M:%S')
-            ids.add(row['transaction_id']); rows.append(row)
-        except (ValueError, TypeError) as exc: raise ValueError('Строка %s: %s' % (i, exc))
+            if row['sender_account_age_days'] > 36500:
+                raise ValueError('Возраст счёта превышает 36 500 дней')
+            try:
+                row['_dt'] = datetime.strptime(row['timestamp'], '%Y-%m-%d %H:%M:%S')
+                if not 1900<=row['_dt'].year<=9998: raise ValueError()
+                if row['_dt'].strftime('%Y-%m-%d %H:%M:%S') != row['timestamp']:
+                    raise ValueError()
+            except ValueError:
+                raise ValueError('Дата: используйте формат YYYY-MM-DD HH:MM:SS') from None
+            ids.add(row['transaction_id'])
+            rows.append(row)
+        except (ValueError, TypeError) as exc:
+            raise ValueError('Строка %s: %s' % (i, exc)) from None
     if not rows: raise ValueError('Файл не содержит операций')
     if len(rows) > 10000: raise ValueError('Для прототипа разрешено не более 10 000 операций')
     return sorted(rows, key=lambda r:(r['_dt'],r['transaction_id']))
@@ -65,11 +76,26 @@ def routes_for(rows, outgoing):
     """Only merge unambiguous successive pairs. Keep splits as separate leads."""
     after, before = defaultdict(list), defaultdict(list)
     cycles = {}
+    times = {a:[rows[i]['_dt'] for i in idx] for a,idx in outgoing.items()}
+    checks = 0
+    edge_count = 0
+    deadline = monotonic()+5
+    def budget():
+        nonlocal checks
+        checks += 1
+        if checks > 2_000_000 or (checks % 1024 == 0 and monotonic()>deadline):
+            raise ValueError('Слишком плотная сеть для учебного прототипа. Разделите файл на более короткие периоды.')
+    def later(account, start, end):
+        idx = outgoing.get(account, [])
+        moments = times.get(account, [])
+        return idx[bisect_right(moments,start):bisect_right(moments,end)]
+
     for i, r in enumerate(rows):
         a, b = r['sender_account'], r['receiver_account']
         if a == b:
             continue
-        for j in outgoing[b]:
+        for j in later(b,r['_dt'],r['_dt']+timedelta(days=1)):
+            budget()
             x = rows[j]
             gap = (x['_dt'] - r['_dt']).total_seconds()
             if gap > 86400:
@@ -78,13 +104,16 @@ def routes_for(rows, outgoing):
             if gap <= 0 or c in (a, b):
                 continue
             if gap <= 3600 and .7 <= x['amount']/r['amount'] <= 1.1:
+                edge_count += 1
+                if edge_count > 20000: raise ValueError('Слишком много возможных маршрутов. Сократите период анализа.')
                 after[i].append(j)
                 before[j].append(i)
                 if len(before[j]) > 300:
                     raise ValueError('Слишком много совпадений. Выберите более короткий период.')
             if not .7 <= x['amount']/r['amount'] <= 1/.7:
                 continue
-            for k in outgoing[c]:
+            for k in later(c,x['_dt'],r['_dt']+timedelta(days=1)):
+                budget()
                 y = rows[k]
                 if (y['_dt']-r['_dt']).total_seconds() > 86400:
                     break
@@ -103,6 +132,7 @@ def routes_for(rows, outgoing):
             while len(before[path[-1]]) == 1 and len(after.get(path[-1],[])) == 1:
                 path.append(after[path[-1]][0])
             paths.append(path)
+            if len(paths)>2000: raise ValueError('Слишком много вариантов маршрутов. Сократите период анализа.')
     return paths, list(cycles.values())
 
 
@@ -116,9 +146,9 @@ def analyse(text):
         outgoing[a].append(i)
         pairs[a,b].append(i)
 
-    def add(i, kind, value, reason):
+    def add(i, kind, value, reason, evidence=None):
         if value > signals[i].get(kind,{}).get('points',0):
-            signals[i][kind] = dict(points=value, reason=reason, kind=kind)
+            signals[i][kind] = dict(points=value, reason=reason, kind=kind, evidence=evidence or [])
 
     paths, cycles = routes_for(rows,outgoing)
     paths = [path for path in paths if path not in cycles]
@@ -140,32 +170,49 @@ def analyse(text):
                     tight = min(amounts) >= .95*max(amounts)
                     add(i,'flow',74 if tight else 38,
                         'Круг из трёх переводов за %d мин. Вернулось %.1f%% начальной суммы' %
-                        (seconds//60,100*amounts[-1]/amounts[0]))
+                        (seconds//60,100*amounts[-1]/amounts[0]), ids)
                 elif len(path)>=3 and decreasing and len(set(accounts))==len(accounts):
                     add(i,'flow',70+min(10,4*(len(path)-3)),
                         'Сумма снижается на каждом шаге (%d переводов за %d мин)' %
-                        (len(path),seconds//60))
+                        (len(path),seconds//60), ids)
                 elif n:
-                    add(i,'flow',55,'Перевод сопоставим с поступлением за последний час (%s)'%ids[n-1])
+                    add(i,'flow',55,'Деньги могли уйти дальше через %.1f мин. после поступления (%s)'%((seq[n]['_dt']-seq[n-1]['_dt']).total_seconds()/60, ids[n-1]), [ids[n-1],ids[n]])
 
     features = []
+    all_times={a:[rows[j]['_dt'] for j in idx] for a,idx in outgoing.items()}
+    in_times={a:[rows[j]['_dt'] for j in idx] for a,idx in incoming.items()}
+    pair_times={a:[rows[j]['_dt'] for j in idx] for a,idx in pairs.items()}
+    previous_amounts=defaultdict(list)
+    previous_index=defaultdict(int)
+    work=0
+    def window(index, times, key, start, end):
+        nonlocal work
+        ts=times.get(key,[])
+        lo,hi=bisect_left(ts,start),bisect_right(ts,end)
+        work+=hi-lo
+        if work>2_000_000:
+            raise ValueError('Слишком много операций в одном временном окне. Сократите период анализа.')
+        return index.get(key,[])[lo:hi]
     for i,r in enumerate(rows):
         a,b,t,amt = r['sender_account'],r['receiver_account'],r['_dt'],r['amount']
-        history = [rows[j]['amount'] for j in outgoing[a] if rows[j]['_dt'] < t]
+        history=previous_amounts[a]
+        end=bisect_left(all_times[a],t)
+        for j in outgoing[a][previous_index[a]:end]:
+            insort(history,rows[j]['amount'])
+        previous_index[a]=end
+        r['history_count']=len(history)
         ratio = amt/statistics.median(history) if len(history)>=3 else 1
         if ratio>=5:
             add(i,'size',24,'В %.1f раза больше медианы предыдущих переводов'%ratio)
-        near = [j for j in outgoing[a] if 0 <= (t-rows[j]['_dt']).total_seconds() <= 1800]
+        near=window(outgoing,all_times,a,t-timedelta(minutes=30),t)
         if len(near)>=4:
             add(i,'burst',22,'За 30 минут отправлено %d переводов'%len(near))
-        sources = {rows[j]['sender_account'] for j in incoming[b]
-                   if 0 <= (t-rows[j]['_dt']).total_seconds() <= 86400}
+        sources={rows[j]['sender_account'] for j in window(incoming,in_times,b,t-timedelta(days=1),t)}
         if len(sources)>=4:
             add(i,'sources',20,'За сутки поступления от %d отправителей'%len(sources))
         if r['sender_account_age_days']<30 and amt>=50000:
             add(i,'age',8,'Счёту %d дн., сумма от 50 000 ₸'%r['sender_account_age_days'])
-        repeat = [j for j in pairs[a,b] if 49000<=rows[j]['amount']<50000
-                  and 0 <= (t-rows[j]['_dt']).total_seconds() <= 21600]
+        repeat=[j for j in window(pairs,pair_times,(a,b),t-timedelta(hours=6),t) if 49000<=rows[j]['amount']<50000]
         if len(repeat)>=4 and i in repeat:
             for j in repeat:
                 add(j,'repeat',min(85,70+3*(len(repeat)-4)),
@@ -210,4 +257,5 @@ def analyse(text):
     return dict(rows=rows,accounts=accounts,routes=routes,chains=chains,
                 communities=communities(rows),stats=dict(transactions=len(rows),accounts=len(accounts),
                 amount=round(math.fsum(r['amount'] for r in rows),2),high=sum(v>=70 for v in scores.values())),
+                quality=dict(valid_rows=len(rows),required_columns=len(REQUIRED),history_limited=sum(r['history_count']<3 for r in rows),first=rows[0]['timestamp'],last=rows[-1]['timestamp']),
                 model=dict(name='Isolation Forest',trees=60,sample_size=min(128,len(rows))))
