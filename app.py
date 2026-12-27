@@ -121,7 +121,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path=='/crypto':
                     result={'rows':parse_crypto(data.get('csv'),set(current['accounts']))}
                 elif self.path=='/metrics':
-                    result=metrics(current['rows'],data.get('csv'), include_review=True)
+                    result=metrics(current['rows'],data.get('csv'), include_review=data.get('include_review') is True)
                 else:
                     if data.get('consent') is not True:
                         raise ValueError('Подтвердите передачу обезличенных признаков в OpenAI')

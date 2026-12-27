@@ -55,6 +55,10 @@ class Security(unittest.TestCase):
         code, m=request('/metrics',{'session':token,'csv':labels,'rows':[{'transaction_id':'S001','risk_score':100}]})
         self.assertEqual(code,200)
         self.assertEqual(m,metrics(result['rows'],labels))
+        code, review=request('/metrics',{'session':token,'csv':labels,'include_review':True,
+                                         'rows':[{'transaction_id':'S001','risk_score':100}]})
+        self.assertEqual(code,200)
+        self.assertEqual(review,metrics(result['rows'],labels,include_review=True))
         self.assertEqual(request('/metrics',{'session':'wrong','csv':labels})[0],400)
         self.assertEqual(request('/assistant',{'session':token,'account':'DEMO_A'})[0],400)
         self.assertEqual(request('/clear',{'session':token})[0],200)

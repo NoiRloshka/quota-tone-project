@@ -1,0 +1,12 @@
+# Local case files, private previews and runtime settings
+/transactions.csv
+/Trace.html
+/ghost.html
+/contrast-results.csv
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+.DS_Store
+.venv/

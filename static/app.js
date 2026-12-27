@@ -209,7 +209,7 @@ $('#labels-file').onchange=async e=>{
   box.textContent='Сверяем метки с операциями…'
   const csv=await file.text()
   if(!current())return
-  const report=await post('/metrics',{csv,session:context.session})
+  const report=await post('/metrics',{csv,session:context.session,include_review:true})
   if(current())renderReview(report)
  } catch(err) {
   if(current())box.textContent=err.message
