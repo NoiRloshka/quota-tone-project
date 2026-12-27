@@ -29,4 +29,13 @@ def make_cases():
 
 if __name__=='__main__':
     data,labels=make_cases()
-    print(metrics(analyse(data)['rows'],labels))
+    rows=analyse(data)['rows']
+    variants={
+        'Базовые правила': lambda r: min(100,sum(s['points'] for s in r['signals'] if s['kind'] not in ('model','flow'))),
+        'Isolation Forest (верхние 10%)': lambda r: 70 if r['ml_percentile']>=90 else 0,
+        'Правила и граф': lambda r: min(100,sum(s['points'] for s in r['signals'] if s['kind']!='model')),
+        'Все признаки': lambda r: r['risk_score'],
+    }
+    for name, score in variants.items():
+        result=metrics([dict(transaction_id=r['transaction_id'],risk_score=score(r)) for r in rows],labels)
+        print(name, result)
