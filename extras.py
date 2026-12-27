@@ -2,6 +2,7 @@
 import csv, io, math
 from collections import defaultdict
 from datetime import datetime
+from validation import csv_rows, identifier, amount
 
 def communities(rows):
     """Deterministic modularity local moving on an undirected weighted transaction graph.
@@ -53,21 +54,16 @@ def find_chains(rows):
 
 def parse_crypto(text, accounts):
     required=['timestamp','from_type','from_id','to_type','to_id','amount','asset']
-    rd=csv.DictReader(io.StringIO(text.lstrip('\ufeff')))
-    missing=[k for k in required if k not in (rd.fieldnames or [])]
-    if missing: raise ValueError('Не хватает колонок: '+', '.join(missing))
     rows=[]
-    for i,raw in enumerate(rd,2):
-        if not any(raw.values()):continue
+    for i,raw in csv_rows(text,required,5000):
         try:
             r={k:(raw.get(k) or '').strip() for k in required}
             datetime.strptime(r['timestamp'],'%Y-%m-%d %H:%M:%S')
             if r['from_type'] not in ('bank','wallet') or r['to_type'] not in ('bank','wallet'): raise ValueError('тип должен быть bank или wallet')
-            if not r['from_id'] or not r['to_id'] or not r['asset']: raise ValueError('пустой идентификатор или актив')
+            for k in ('from_id','to_id','asset'): identifier(r[k],k)
             for side in ('from','to'):
                 if r[side+'_type']=='bank' and r[side+'_id'] not in accounts: raise ValueError('банковский счёт отсутствует в загруженном файле')
-            r['amount']=float(r['amount'])
-            if not math.isfinite(r['amount']) or r['amount']<=0: raise ValueError('сумма должна быть положительной')
+            r['amount']=amount(r['amount'],8)
             rows.append(r)
         except (ValueError,TypeError) as e: raise ValueError('Строка %d: %s'%(i,e))
     if not rows: raise ValueError('Нет переводов')
@@ -76,10 +72,8 @@ def parse_crypto(text, accounts):
 
 def metrics(rows, text):
     """Labels are supplied independently: transaction_id,label; labels 0 or 1."""
-    rd=csv.DictReader(io.StringIO(text.lstrip('\ufeff')))
-    if not {'transaction_id','label'}.issubset(rd.fieldnames or []): raise ValueError('Нужны колонки transaction_id,label')
     labels={}
-    for i,r in enumerate(rd,2):
+    for i,r in csv_rows(text,['transaction_id','label']):
         key=(r.get('transaction_id') or '').strip(); value=(r.get('label') or '').strip()
         if not key or value not in ('0','1') or key in labels: raise ValueError('Строка %d: нужен уникальный ID и label 0 или 1'%i)
         labels[key]=int(value)
@@ -89,4 +83,4 @@ def metrics(rows, text):
     if not labels: raise ValueError('Нет меток')
     tp=sum(labels[k]==1 and predictions[k] for k in labels); fp=sum(labels[k]==0 and predictions[k] for k in labels)
     fn=sum(labels[k]==1 and not predictions[k] for k in labels); tn=sum(labels[k]==0 and not predictions[k] for k in labels)
-    return {'tp':tp,'fp':fp,'fn':fn,'tn':tn,'precision':tp/(tp+fp) if tp+fp else None,'recall':tp/(tp+fn) if tp+fn else None,'labeled':len(labels),'total':len(rows)}
+    return {'tp':tp,'fp':fp,'fn':fn,'tn':tn,'precision':tp/(tp+fp) if tp+fp else None,'recall':tp/(tp+fn) if tp+fn else None,'f1':2*tp/(2*tp+fp+fn) if 2*tp+fp+fn else None,'labeled':len(labels),'total':len(rows)}
