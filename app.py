@@ -10,6 +10,8 @@ class Handler(BaseHTTPRequestHandler):
         paths={'/':('static/index.html','text/html; charset=utf-8'),'/style.css':('static/style.css','text/css; charset=utf-8'),'/app.js':('static/app.js','text/javascript; charset=utf-8'),'/demo.csv':('transactions.csv','text/csv; charset=utf-8')}
         if self.path not in paths: self.send_error(404); return
         name,kind=paths[self.path]; path=ROOT/name
+        if self.path=='/demo.csv' and not path.is_file():
+            path=ROOT/'examples/transactions_synthetic.csv'
         if not path.is_file(): self.send_error(404, 'Demo file is not available'); return
         data=path.read_bytes(); self.send_response(200); self.send_header('Content-Type',kind); self.send_header('Content-Length',str(len(data))); self.end_headers(); self.wfile.write(data)
     def do_POST(self):
@@ -18,12 +20,14 @@ class Handler(BaseHTTPRequestHandler):
             length=int(self.headers.get('Content-Length','0'))
             if length>8_000_000 or length<=0: raise ValueError('Размер запроса должен быть не более 8 МБ')
             data=json.loads(self.rfile.read(length))
+            if not isinstance(data,dict) or not isinstance(data.get('csv',''),str):
+                raise ValueError('Неверный формат запроса')
             if self.path=='/analyse': result=analyse(data['csv'])
             elif self.path=='/crypto': result={'rows':parse_crypto(data['csv'],set(data['accounts']))}
             elif self.path=='/metrics': result=metrics(data['rows'],data['csv'])
             else: result=self.assistant(data)
             self.respond(200,result)
-        except (ValueError,KeyError,TypeError,UnicodeDecodeError) as exc: self.respond(400,{'error':str(exc)})
+        except (ValueError,KeyError,TypeError,UnicodeDecodeError,OverflowError) as exc: self.respond(400,{'error':str(exc)})
         except (urllib.error.URLError,TimeoutError): self.respond(502,{'error':'Не удалось связаться с API. Проверьте ключ, модель и доступ к сети.'})
     def assistant(self,data):
         key=os.environ.get('OPENAI_API_KEY'); model=os.environ.get('OPENAI_MODEL')
