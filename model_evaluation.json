@@ -1,0 +1,54 @@
+{
+  "data": "Independently generated fictional scenarios only; not jury labels",
+  "train_rows": 646,
+  "validation_rows": 348,
+  "test_rows": 421,
+  "test_shift": "slower and less consistent relays",
+  "algorithm": "L2 logistic regression, CPU, train-only feature scaling",
+  "threshold": 0.35,
+  "validation_baseline": {
+    "tp": 111,
+    "fp": 39,
+    "fn": 75,
+    "tn": 123,
+    "precision": 0.74,
+    "recall": 0.5967741935483871,
+    "f1": 0.6607142857142857,
+    "labeled": 348,
+    "total": 348
+  },
+  "validation_challenger": {
+    "tp": 162,
+    "fp": 71,
+    "fn": 24,
+    "tn": 91,
+    "precision": 0.6952789699570815,
+    "recall": 0.8709677419354839,
+    "f1": 0.7732696897374701,
+    "labeled": 348,
+    "total": 348
+  },
+  "test_baseline": {
+    "tp": 77,
+    "fp": 3,
+    "fn": 156,
+    "tn": 185,
+    "precision": 0.9625,
+    "recall": 0.33047210300429186,
+    "f1": 0.49201277955271566,
+    "labeled": 421,
+    "total": 421
+  },
+  "test_challenger": {
+    "tp": 184,
+    "fp": 87,
+    "fn": 49,
+    "tn": 101,
+    "precision": 0.6789667896678967,
+    "recall": 0.7896995708154506,
+    "f1": 0.7301587301587301,
+    "labeled": 421,
+    "total": 421
+  },
+  "deployment": "shadow only: synthetic intent labels cannot validate real fraud risk"
+}
