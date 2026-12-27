@@ -13,13 +13,12 @@ html = (base/'static/index.html').read_text()
 css = (base/'static/style.css').read_text()
 js = (base/'static/app.js').read_text()
 js = js.replace("localStorage.", "snapshotStorage.")
-js = js[:js.index('async function load(file)')]
+js = js[:js.index('async function load(file,source')]
 js = 'const snapshotStorage={getItem(){},setItem(){}};\n'+js+"""
 data = """+payload+"""
-$('#filename').textContent='Автономное демо'
-$('#demo').remove()
-document.querySelectorAll('.upload,#ai-summary,#clear-data,[data-view="crypto"],[data-view="quality"]').forEach(el=>el.remove())
-$('#notice').textContent='Автономное демо · Для загрузки файлов и ИИ нужен сервер.'
+$('#filename').textContent='Автономный снимок'
+document.querySelectorAll('#replace-data,#clear-data,#ai-summary,[data-view="crypto"],[data-view="quality"]').forEach(el=>el.remove())
+$('#notice').textContent='Автономный просмотр. Для загрузки других файлов и ИИ запустите сервер.'
 render()
 """
 html = html.replace('<link rel="stylesheet" href="/style.css">','<style>'+css+'</style>')
