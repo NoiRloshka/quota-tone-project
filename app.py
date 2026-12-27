@@ -8,7 +8,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         paths={'/':('static/index.html','text/html; charset=utf-8'),'/style.css':('static/style.css','text/css; charset=utf-8'),'/app.js':('static/app.js','text/javascript; charset=utf-8'),'/demo.csv':('transactions.csv','text/csv; charset=utf-8')}
         if self.path not in paths: self.send_error(404); return
-        name,kind=paths[self.path]; data=(ROOT/name).read_bytes(); self.send_response(200); self.send_header('Content-Type',kind); self.send_header('Content-Length',str(len(data))); self.end_headers(); self.wfile.write(data)
+        name,kind=paths[self.path]; path=ROOT/name
+        if not path.is_file(): self.send_error(404, 'Demo file is not available'); return
+        data=path.read_bytes(); self.send_response(200); self.send_header('Content-Type',kind); self.send_header('Content-Length',str(len(data))); self.end_headers(); self.wfile.write(data)
     def do_POST(self):
         if self.path!='/analyse': self.send_error(404); return
         try:
