@@ -79,3 +79,31 @@ body,.sidebar,.panel,#featured,#theme{transition:background-color .2s,color .2s}
 dialog[open]{animation:slide .2s ease-out}
 @keyframes slide{from{transform:translateX(30px);opacity:.2}}
 }
+
+.insights{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px;margin-bottom:18px}
+.insights .panel{padding:20px;min-width:0}
+.activity{display:flex;height:112px;align-items:flex-end;gap:4px;padding:8px 0;margin-top:12px}
+.activity button{background:var(--accent);border:0;border-radius:4px 4px 0 0;position:relative;min-width:3px;flex:1;padding:0}
+.activity button i{display:block;position:absolute;bottom:0;width:100%;background:var(--copper)}
+.risk-line{display:grid;grid-template-columns:1fr auto;gap:5px;width:100%;border:0;background:transparent;color:var(--text);text-align:left;margin-top:12px;padding:0}
+.risk-line i{grid-column:1/-1;height:5px;border-radius:4px;min-width:0}
+.risk-line .high{background:#bf654f}.risk-line .medium{background:#bd9658}.risk-line .low{background:#7c9b86}
+#data-check{margin-bottom:20px}summary{cursor:pointer;font-weight:600}#data-check p{margin-top:10px}
+#case-workspace{margin-top:20px}#case-workspace #featured{margin-bottom:20px}
+.note-label{display:block;margin:16px 0}.note-label textarea{display:block;width:100%;margin-top:8px;padding:12px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;font:inherit}
+#case-status{background:var(--bg);color:var(--text);border:1px solid var(--line);padding:8px;border-radius:8px}
+.graph-tools{display:flex;gap:8px;padding:12px;border-bottom:1px solid var(--line)}
+.evidence{display:block;margin-top:6px}.evidence button{margin-right:8px}
+#clear-data{font-size:12px}
+#print-sheet{display:none}
+@media(max-width:700px){.insights{grid-template-columns:1fr}.activity{height:85px}.activity button{min-width:1px}.top-actions{flex-wrap:wrap}}
+@media print{
+ body{background:white!important;color:#111!important}
+ .shell{display:none!important}
+ #print-sheet{display:block!important;padding:18px;font:12px system-ui;color:#111}
+ #print-sheet table{width:100%;border-collapse:collapse}
+ #print-sheet td,#print-sheet th{white-space:normal;border:1px solid #ddd;padding:6px;text-align:left;color:#111}
+ #print-sheet tr{break-inside:avoid}
+ #print-sheet p{color:#111}
+}
+@media print{.print-route{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:12px;border:1px solid #ddd;margin:12px 0}.print-route span{font-weight:600}.print-route small{font-size:11px;color:#444}}
