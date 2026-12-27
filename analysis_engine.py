@@ -1,5 +1,6 @@
 """Explainable, exploratory analysis of fictional transaction data."""
 import csv, io, math, random
+from extras import communities, find_chains
 from collections import defaultdict
 from datetime import datetime, timedelta
 
@@ -71,7 +72,7 @@ def analyse(text):
         if matching: points+=55; why.append(('Перевод сопоставим с поступлением за последний час (%s)'%matching[-1]['transaction_id'],55))
         sources={x['sender_account'] for x in incoming[b] if t-timedelta(hours=24)<=x['_dt']<=t}
         if len(sources)>=4: points+=20; why.append(('Получатель получил переводы от %d счетов за 24 часа'%len(sources),20))
-        if r['sender_account_age_days']<30 and amt>=50000: points+=10; why.append(('Счёту отправителя %d дней и сумма не менее 50 000 ₸'%r['sender_account_age_days'],10))
+        if r['sender_account_age_days']<30 and amt>=50000: points+=15; why.append(('Счёту отправителя %d дней и сумма не менее 50 000 ₸'%r['sender_account_age_days'],15))
         # Cycle detection requires time-ordered A→B→C→A transfers.
         cycle=None
         for x in outgoing[b]:
@@ -99,4 +100,4 @@ def analyse(text):
         related=incoming[acc]+outgoing[acc]; top=max(related,key=lambda x:x['risk_score']); accounts[acc]={'id':acc,'risk_score':top['risk_score'],'reasons':['Максимальный риск связанной операции %s: %s'%(top['transaction_id'],top['reasons'][0])], 'incoming':len(incoming[acc]),'outgoing':len(outgoing[acc])}
     result=[]
     for r in rows: result.append({k:v for k,v in r.items() if k!='_dt'})
-    return {'rows':result,'accounts':accounts,'stats':{'transactions':len(rows),'accounts':len(accounts),'amount':sum(r['amount'] for r in rows),'high':sum(r['risk_score']>=70 for r in rows)},'model':{'name':'Isolation Forest','trees':60,'sample_size':min(128,len(rows)),'description':'Обучение без разметки на загруженном файле; процентиль необычности не является вероятностью мошенничества.'}}
+    return {'rows':result,'accounts':accounts,'chains':find_chains(result),'communities':communities(result),'stats':{'transactions':len(rows),'accounts':len(accounts),'amount':sum(r['amount'] for r in rows),'high':sum(r['risk_score']>=70 for r in rows)},'model':{'name':'Isolation Forest','trees':60,'sample_size':min(128,len(rows)),'description':'Обучение без разметки на загруженном файле; процентиль необычности не является вероятностью мошенничества.'}}
