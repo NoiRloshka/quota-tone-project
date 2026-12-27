@@ -1,0 +1,27 @@
+transaction_id,timestamp,sender_account,receiver_account,amount,channel,city,sender_account_age_days
+A01,2025-08-01 13:00:00,DemoA0,DemoA1,95000,mobile,Demo,180
+A02,2025-08-01 13:12:00,DemoA1,DemoA2,93300,mobile,Demo,180
+A03,2025-08-01 13:25:00,DemoA2,DemoA3,91000,mobile,Demo,180
+B01,2025-08-01 13:00:00,DemoB0,DemoB1,95000,mobile,Demo,180
+B02,2025-08-01 13:12:00,DemoB1,DemoB2,93300,mobile,Demo,180
+B03,2025-08-01 13:25:00,DemoB2,DemoB3,91000,mobile,Demo,180
+C01,2025-08-02 13:00:00,DemoC0,DemoC1,62000,mobile,Demo,180
+C02,2025-08-02 13:02:00,DemoC0,DemoC2,71000,mobile,Demo,180
+C03,2025-08-02 13:04:00,DemoC0,DemoC3,80500,mobile,Demo,180
+C04,2025-08-02 13:19:00,DemoC1,DemoC4,60000,mobile,Demo,180
+C05,2025-08-02 13:22:00,DemoC2,DemoC4,70000,mobile,Demo,180
+C06,2025-08-02 13:29:00,DemoC3,DemoC4,79000,mobile,Demo,180
+D01,2025-08-02 13:00:00,DemoD0,DemoD1,62000,mobile,Demo,180
+D02,2025-08-02 13:02:00,DemoD0,DemoD2,71000,mobile,Demo,180
+D03,2025-08-02 13:04:00,DemoD0,DemoD3,80500,mobile,Demo,180
+D04,2025-08-02 13:19:00,DemoD1,DemoD4,60000,mobile,Demo,180
+D05,2025-08-02 13:22:00,DemoD2,DemoD4,70000,mobile,Demo,180
+D06,2025-08-02 13:29:00,DemoD3,DemoD4,79000,mobile,Demo,180
+E01,2025-08-03 02:00:00,DemoE0,DemoE1,8400,mobile,Demo,180
+E02,2025-08-03 02:03:00,DemoE0,DemoE2,2300,mobile,Demo,180
+E03,2025-08-03 02:08:00,DemoE0,DemoE3,6100,mobile,Demo,180
+E04,2025-08-03 02:13:00,DemoE0,DemoE4,9500,mobile,Demo,180
+F01,2025-08-03 02:00:00,DemoF0,DemoF1,8400,mobile,Demo,180
+F02,2025-08-03 02:03:00,DemoF0,DemoF2,2300,mobile,Demo,180
+F03,2025-08-03 02:08:00,DemoF0,DemoF3,6100,mobile,Demo,180
+F04,2025-08-03 02:13:00,DemoF0,DemoF4,9500,mobile,Demo,180

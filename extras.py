@@ -70,7 +70,7 @@ def parse_crypto(text, accounts):
     if len(rows)>5000: raise ValueError('Не более 5000 записей')
     return rows
 
-def metrics(rows, text):
+def metrics(rows, text, *, include_review=False):
     """Labels are supplied independently: transaction_id,label; labels 0 or 1."""
     labels={}
     for i,r in csv_rows(text,['transaction_id','label']):
@@ -83,4 +83,10 @@ def metrics(rows, text):
     if not labels: raise ValueError('Нет меток')
     tp=sum(labels[k]==1 and predictions[k] for k in labels); fp=sum(labels[k]==0 and predictions[k] for k in labels)
     fn=sum(labels[k]==1 and not predictions[k] for k in labels); tn=sum(labels[k]==0 and not predictions[k] for k in labels)
-    return {'tp':tp,'fp':fp,'fn':fn,'tn':tn,'precision':tp/(tp+fp) if tp+fp else None,'recall':tp/(tp+fn) if tp+fn else None,'f1':2*tp/(2*tp+fp+fn) if 2*tp+fp+fn else None,'labeled':len(labels),'total':len(rows)}
+    report = {'tp':tp,'fp':fp,'fn':fn,'tn':tn,'precision':tp/(tp+fp) if tp+fp else None,'recall':tp/(tp+fn) if tp+fn else None,'f1':2*tp/(2*tp+fp+fn) if 2*tp+fp+fn else None,'labeled':len(labels),'total':len(rows)}
+    if include_review:
+        report['review'] = [
+            [r['transaction_id'], r['risk_score'], labels[r['transaction_id']]]
+            for r in rows if r['transaction_id'] in labels
+        ]
+    return report

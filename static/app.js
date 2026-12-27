@@ -139,7 +139,82 @@ $('#show-model').onclick=async()=>{
  }catch(e){$('#model-result').textContent=e.message}
 }
 
-$('#labels-file').onchange=async e=>{const initial=data;try{if(!data)throw Error('Сначала загрузите операции.');if(!e.target.files[0])return;let context=data;let m=await post('/metrics',{csv:await e.target.files[0].text(),session:context.session});if(context!==data)return;const pct=x=>x===null?'не определён':(x*100).toFixed(1)+'%';$('#quality-result').classList.remove('empty');$('#quality-result').innerHTML=`<p>Метки: ${m.labeled} из ${m.total} операций. Порог риска: 70.</p><p>Точность (precision): <b>${pct(m.precision)}</b> · Полнота (recall): <b>${pct(m.recall)}</b> · F1: <b>${pct(m.f1)}</b></p><p>Верно отмечены: ${m.tp} · ложные тревоги: ${m.fp}<br>Пропущены: ${m.fn} · верно не отмечены: ${m.tn}</p><p>Метрики относятся только к предоставленной разметке; источник меток следует указать в отчёте.</p>`}catch(err){if(initial===data)$('#quality-result').textContent=err.message}finally{e.target.value=''}};
+// Only rows matched to the user's validated labels are included. Exploring
+// a threshold never updates the source rows, exported scores or account risk.
+function reviewAt(samples, threshold) {
+ const missed=[], alarms=[]
+ let tp=0, tn=0
+ for(const [id,score,label] of samples) {
+  if(score>=threshold) {
+   if(label===1) tp++
+   else alarms.push({id,score})
+  } else if(label===1) missed.push({id,score})
+  else tn++
+ }
+ alarms.sort((a,b)=>b.score-a.score)
+ missed.sort((a,b)=>a.score-b.score)
+ const fp=alarms.length, fn=missed.length
+ const ratio=(n,d)=>d?n/d:null
+ return {tp,tn,fp,fn,alarms,missed,precision:ratio(tp,tp+fp),
+  recall:ratio(tp,tp+fn),f1:ratio(2*tp,2*tp+fp+fn)}
+}
+
+function renderReview(report) {
+ const box=$('#quality-result')
+ const pct=n=>n===null?'нет данных':(100*n).toFixed(1).replace('.',',')+'%'
+ box.classList.remove('empty')
+ box.innerHTML=`<h2>Что стоит перепроверить</h2>
+ <p>Размечено ${report.labeled} из ${report.total}. Учитываем только операции с метками.</p>
+ <label>Порог для сравнения
+  <select id="review-threshold">
+   <option value="40">40 баллов</option><option value="60">60 баллов</option>
+   <option value="70" selected>70 баллов · основной</option>
+   <option value="80">80 баллов</option><option value="90">90 баллов</option>
+  </select>
+ </label>
+ <p>Порог меняет только эту проверку. Оценки в таблице и в results.csv остаются прежними.</p>
+ <div id="review-summary" aria-live="polite"></div><div id="review-links"></div>`
+ const picker=$('#review-threshold')
+ function refresh() {
+  const r=reviewAt(report.review,Number(picker.value))
+  $('#review-summary').innerHTML=`<p>Для проверки отобрано <b>${r.tp+r.fp}</b> из ${report.labeled}.
+   Из них подтверждено по меткам <b>${r.tp}</b>. Верно оставлено без отметки <b>${r.tn}</b>.</p>
+   <p>Точность <b>${pct(r.precision)}</b> · Полнота <b>${pct(r.recall)}</b> · F1 <b>${pct(r.f1)}</b></p>
+   <p>Ложные тревоги <b>${r.fp}</b> · Пропуски <b>${r.fn}</b></p>`
+  function examples(items,title) {
+   if(!items.length)return ''
+   return `<details><summary>${title} (${Math.min(5,items.length)} из ${items.length})</summary>
+    <p>${items.slice(0,5).map(x=>`<button type="button" class="text-link" data-review="${esc(x.id)}">${esc(x.id)} · ${x.score}/100</button>`).join(' · ')}</p></details>`
+  }
+  const links=$('#review-links')
+  links.innerHTML=examples(r.alarms,'Ложные тревоги с наибольшим риском')+
+   examples(r.missed,'Пропуски с наименьшим риском')
+  links.querySelectorAll('[data-review]').forEach(b=>b.onclick=()=>inspect(b.dataset.review))
+ }
+ picker.onchange=refresh
+ refresh()
+}
+
+let labelRequest=0
+$('#labels-file').onchange=async e=>{
+ const input=e.target, file=input.files[0]
+ if(!file)return
+ input.value=''
+ const context=data, request=++labelRequest
+ const current=()=>context===data&&request===labelRequest
+ const box=$('#quality-result')
+ try {
+  if(!context)throw Error('Сначала загрузите операции.')
+  if(file.size>4000000)throw Error('Загрузите CSV с метками до 4 МБ.')
+  box.textContent='Сверяем метки с операциями…'
+  const csv=await file.text()
+  if(!current())return
+  const report=await post('/metrics',{csv,session:context.session})
+  if(current())renderReview(report)
+ } catch(err) {
+  if(current())box.textContent=err.message
+ }
+}
 
 function cryptoGraph(rows){
  const cryptoKeys=[...new Set(rows.flatMap(r=>[r.from_type+':'+r.from_id,r.to_type+':'+r.to_id]))].slice(0,12)
