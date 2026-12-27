@@ -76,7 +76,7 @@ def analyse(text):
         # Cycle detection requires time-ordered A→B→C→A transfers.
         cycle=None
         for x in outgoing[b]:
-            if not (t<=x['_dt']<=t+timedelta(hours=24)): continue
+            if x['receiver_account'] in (a,b) or a==b or not (t<=x['_dt']<=t+timedelta(hours=24)): continue
             for y in pair.get((x['receiver_account'],a),[]):
                 if x['_dt']<=y['_dt']<=t+timedelta(hours=24) and min(amt,x['amount'],y['amount']) >= .7*max(amt,x['amount'],y['amount']): cycle=(x,y); break
             if cycle: break
