@@ -73,12 +73,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.allowed():
             self.respond(403,{'error':'Запрос разрешён только с локального адреса Trace'}); return
-        paths={'/':('static/index.html','text/html; charset=utf-8'),'/style.css':('static/style.css','text/css; charset=utf-8'),'/app.js':('static/app.js','text/javascript; charset=utf-8'),'/demo.csv':('transactions.csv','text/csv; charset=utf-8')}
+        if self.path=='/source.json':
+            self.respond(200,{'case_available':(ROOT/'transactions.csv').is_file()}); return
+        paths={'/model_evaluation.json':('model_evaluation.json','application/json; charset=utf-8'),'/sample.csv':('examples/transactions_synthetic.csv','text/csv; charset=utf-8'),'/':('static/index.html','text/html; charset=utf-8'),'/style.css':('static/style.css','text/css; charset=utf-8'),'/app.js':('static/app.js','text/javascript; charset=utf-8'),'/demo.csv':('transactions.csv','text/csv; charset=utf-8')}
         if self.path not in paths:
             self.respond(404,{'error':'Страница не найдена'}); return
         name,kind=paths[self.path]; path=ROOT/name
-        if self.path=='/demo.csv' and not path.is_file():
-            path=ROOT/'examples/transactions_synthetic.csv'
         if not path.is_file():
             self.respond(404,{'error':'Файл не найден'}); return
         data=path.read_bytes()
