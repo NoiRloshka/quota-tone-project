@@ -1,0 +1,3 @@
+timestamp,from_type,from_id,to_type,to_id,amount,asset
+2026-01-02 09:30:00,bank,DEMO_F,wallet,WALLET_DEMO_1,0.21,BTC
+2026-01-02 09:41:00,wallet,WALLET_DEMO_1,wallet,WALLET_DEMO_2,0.20,BTC
