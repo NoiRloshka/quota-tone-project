@@ -1,5 +1,5 @@
 """Defensive regression tests against local handlers and artificial inputs."""
-import io, json, unittest
+import io, json, unittest, tempfile
 from email.message import Message
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -75,6 +75,30 @@ class Security(unittest.TestCase):
             h.end_headers()
         self.assertEqual(received['Cache-Control'],'no-store')
         self.assertIn("script-src 'self'",received['Content-Security-Policy'])
+    def test_case_source_is_not_silently_replaced(self):
+        # An absent official dataset must not be mistaken for the tiny example.
+        h=Handler.__new__(Handler)
+        h.allowed=lambda: True
+        h.wfile=io.BytesIO()
+        responses=[]
+        h.respond=lambda code,result: responses.append((code,result))
+        h.send_response=lambda code: responses.append((code,None))
+        h.send_header=lambda *args: None
+        h.end_headers=lambda: None
+        with tempfile.TemporaryDirectory() as folder, patch('app.ROOT',Path(folder)):
+            root=Path(folder)
+            (root/'examples').mkdir()
+            (root/'examples/transactions_synthetic.csv').write_text(DEMO)
+            h.path='/source.json';h.do_GET()
+            self.assertEqual(responses[-1],(200,{'case_available':False}))
+            h.path='/demo.csv';h.do_GET()
+            self.assertEqual(responses[-1][0],404)
+            h.path='/sample.csv';h.do_GET()
+            self.assertEqual(responses[-1][0],200)
+            self.assertEqual(h.wfile.getvalue().decode(),DEMO)
+            (root/'transactions.csv').write_text(DEMO)
+            h.path='/source.json';h.do_GET()
+            self.assertEqual(responses[-1],(200,{'case_available':True}))
     def test_dense_network_budget(self):
         # Repeated artificial transfers cause many competing pairs; reject safely.
         lines=[DEMO.splitlines()[0]]
