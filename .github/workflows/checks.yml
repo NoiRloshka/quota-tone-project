@@ -1,0 +1,26 @@
+name: Synthetic regression checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Python unit tests
+        run: python3 -B -m unittest discover -s tests -v
+      - name: JavaScript threshold and review tests
+        run: |
+          node --check static/app.js
+          node tests/test_review.js
+      - name: Verify export using only the contrast fixture
+        run: |
+          python3 -B generate_results.py examples/contrast/operations.csv "$RUNNER_TEMP/contrast.csv"
+          python3 -B verify_submission.py examples/contrast/operations.csv "$RUNNER_TEMP/contrast.csv" --expected-rows 26
