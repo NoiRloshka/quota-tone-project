@@ -18,7 +18,7 @@ js = 'const snapshotStorage={getItem(){},setItem(){}};\n'+js+"""
 data = """+payload+"""
 $('#filename').textContent='Автономное демо'
 $('#demo').remove()
-document.querySelectorAll('.upload,#ai-summary,[data-view="crypto"],[data-view="quality"]').forEach(el=>el.remove())
+document.querySelectorAll('.upload,#ai-summary,#clear-data,[data-view="crypto"],[data-view="quality"]').forEach(el=>el.remove())
 $('#notice').textContent='Автономное демо · Для загрузки файлов и ИИ нужен сервер.'
 render()
 """
