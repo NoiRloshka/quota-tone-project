@@ -24,3 +24,12 @@ jobs:
         run: |
           python3 -B generate_results.py examples/contrast/operations.csv "$RUNNER_TEMP/contrast.csv"
           python3 -B verify_submission.py examples/contrast/operations.csv "$RUNNER_TEMP/contrast.csv" --expected-rows 26
+      - name: Open the synthetic error review in Chrome
+        run: |
+          PORT=8173 python3 -B app.py &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:8173/source.json
+          google-chrome --headless --disable-gpu --virtual-time-budget=10000 --dump-dom 'http://127.0.0.1:8173/#contrast' > "$RUNNER_TEMP/review.html"
+          grep -q 'data-review="B01"' "$RUNNER_TEMP/review.html"
+          grep -q 'Размечено 26 из 26' "$RUNNER_TEMP/review.html"

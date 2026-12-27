@@ -491,7 +491,8 @@ async function load(file,source='case'){
   let csv
   if(file)csv=await file.text()
   else{
-   const response=await fetch(source==='case'?'/demo.csv':'/sample.csv',{cache:'no-store'})
+   const url=source==='case'?'/demo.csv':source==='contrast'?'/contrast.csv':'/sample.csv'
+   const response=await fetch(url,{cache:'no-store'})
    if(!response.ok)throw Error(source==='case'?'Файл кейса не найден. Выберите CSV на компьютере.':'Не удалось открыть учебный пример.')
    csv=await response.text()
   }
@@ -505,9 +506,26 @@ async function load(file,source='case'){
   $('#quality-result').classList.add('empty')
   $('#crypto-result').textContent='Загрузите связи для текущего файла.'
   $('#crypto-result').classList.add('empty')
-  $('#filename').textContent=file?.name||(source==='case'?'Файл кейса · transactions.csv':'Учебный пример')
+  $('#filename').textContent=file?.name||(source==='case'?'Файл кейса · transactions.csv':source==='contrast'?'Учебные пары · 26 переводов':'Учебный пример')
+  $('#contrast-help').hidden=source==='contrast'
   $('#notice').textContent=''
   render()
+  if(source==='contrast'){
+   navigate('quality')
+   const check=++labelRequest
+   try{
+    const response=await fetch('/contrast-labels.csv',{cache:'no-store'})
+    if(!response.ok)throw Error('Не удалось открыть учебные метки.')
+    const report=await post('/metrics',{session:result.session,csv:await response.text(),include_review:true})
+    if(request!==requestId||check!==labelRequest||data!==result)return
+    renderReview(report)
+    const tip=document.createElement('p')
+    tip.textContent='Учебный пример. Откройте B01 среди ложных тревог. У A01 и B01 одинаковые суммы и сроки. В первом случае клиент оспорил перевод, во втором подтвердил договор. Из CSV этого не узнать.'
+    $('#quality-result').prepend(tip)
+   }catch(err){
+    if(request===requestId&&check===labelRequest&&data===result)$('#quality-result').textContent=err.message
+   }
+  }
  }catch(err){if(request===requestId)$('#notice').textContent=err.message+(data?' Показаны предыдущие данные.':'')}
  finally{if(request===requestId)setBusy(false)}
 }
@@ -541,7 +559,8 @@ async function start(){
   if(!response.ok)throw Error()
   const source=await response.json()
   $('#case-data').hidden=!source.case_available
-  if(source.case_available)await load(null,'case')
+  if(location.hash==='#contrast')await load(null,'contrast')
+  else if(source.case_available)await load(null,'case')
  }catch{$('#notice').textContent='Сервер недоступен. Запустите python3 app.py и обновите страницу.'}
 }
 start()
