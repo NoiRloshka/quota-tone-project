@@ -1,6 +1,6 @@
 // Quality panel checks. Run with Node from the project root.
 // node tests/test_review.js
-const source = require('node:fs').readFileSync('static/app.js','utf8')
+const source = typeof readFile==='function'?readFile('static/app.js'):require('node:fs').readFileSync('static/app.js','utf8')
 const start = source.indexOf('function reviewAt(')
 const end = source.indexOf('let labelRequest=', start)
 if(start<0 || end<start) throw Error('Review functions missing')
@@ -30,4 +30,4 @@ $('#review-threshold').value='40'
 $('#review-threshold').onchange()
 check($('#review-summary').innerHTML.includes('отобрано <b>5</b>'),'threshold change')
 check(JSON.stringify(rows)===original,'scores mutated')
-console.log('Review checks passed')
+;(typeof print==='function'?print:console.log)('Review checks passed')

@@ -13,6 +13,7 @@ from pathlib import Path
 
 from analysis_engine import REQUIRED, analyse
 from extras import metrics
+from scenario_lab import simulate
 
 FEATURES = ('size', 'burst', 'sources', 'age', 'repeat', 'flow', 'model',
             'history', 'novelty', 'route_length', 'account_in', 'account_out')
@@ -54,7 +55,11 @@ def synthetic(seed, prefix, groups, shift=False):
 
 def prepare(seed, prefix, groups, shift=False):
     text, labels = synthetic(seed, prefix, groups, shift)
-    result = analyse(text)
+    return from_csv(text, labels)
+
+
+def from_csv(text, labels, *, extended=True):
+    result = analyse(text, extended=extended)
     route_lengths = {}
     for route in result['routes']:
         for key in route['transactions']:
@@ -106,23 +111,36 @@ def score_predictions(split, model=None, threshold=.5):
 
 
 def experiment():
-    training=prepare(410,'train',180)
-    validation=prepare(520,'val',96)
-    test=prepare(630,'test',120,shift=True)
-    model=train(training[1],training[2])
-    # Choose a threshold on validation only; the shifted test is never used to fit.
-    threshold=max((i/20 for i in range(2,19)),
-                  key=lambda t:(score_predictions(validation,model,t)['f1'] or 0,t))
-    report={'data':'Independently generated fictional scenarios only; not jury labels',
+    train_csv, train_labels, _ = simulate(410, 'train', 420)
+    val_csv, val_labels, _ = simulate(520, 'val', 160)
+    training = from_csv(train_csv, train_labels)
+    validation = from_csv(val_csv, val_labels)
+    model = train(training[1], training[2])
+    threshold = max((i/20 for i in range(2,19)),
+                    key=lambda t:(score_predictions(validation,model,t)['f1'] or 0,t))
+    model['threshold'] = threshold
+    test_csv, test_labels, tags = simulate(630, 'test', 300, shift=True)
+    test = from_csv(test_csv, test_labels)
+    prior = from_csv(test_csv, test_labels, extended=False)
+    breakdown = {}
+    for kind in sorted(set(tags.values())):
+        keys = {k for k,v in tags.items() if v == kind}
+        subset = 'transaction_id,label\n'+''.join(
+            f"{r['transaction_id']},{truth}\n" for r,truth in zip(test[0],test[2])
+            if r['transaction_id'] in keys)
+        breakdown[kind] = {name: metrics(split[0],subset) for name,split in
+                           [('v3',prior),('current',test)]}
+    report={'data':'Synthetic scenarios only. Labels represent simulated intent.',
             'train_rows':len(training[0]),'validation_rows':len(validation[0]),
-            'test_rows':len(test[0]),'test_shift':'slower and less consistent relays',
+            'test_rows':len(test[0]),'test_shift':'longer delays and wider amount ratios',
             'algorithm':'L2 logistic regression, CPU, train-only feature scaling',
-            'threshold':threshold,
+            'threshold':threshold, 'test_v3':score_predictions(prior),
             'validation_baseline':score_predictions(validation),
             'validation_challenger':score_predictions(validation,model,threshold),
             'test_baseline':score_predictions(test),
             'test_challenger':score_predictions(test,model,threshold),
-            'deployment':'shadow only: synthetic intent labels cannot validate real fraud risk'}
+            'by_scenario':breakdown,
+            'deployment':'research only: intent labels are synthetic'}
     return model,report
 
 

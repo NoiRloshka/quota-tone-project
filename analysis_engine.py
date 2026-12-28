@@ -2,6 +2,7 @@
 import csv, io, math, random, statistics
 from bisect import bisect_left, bisect_right, insort
 from extras import communities
+from patterns import detect_patterns
 from validation import csv_rows, identifier, amount
 from time import monotonic
 from collections import defaultdict
@@ -136,7 +137,7 @@ def routes_for(rows, outgoing):
     return paths, list(cycles.values())
 
 
-def analyse(text):
+def analyse(text, *, extended=True):
     rows = parse_csv(text)
     incoming, outgoing, pairs = defaultdict(list), defaultdict(list), defaultdict(list)
     signals = [dict() for _ in rows]
@@ -178,6 +179,7 @@ def analyse(text):
                 elif n:
                     add(i,'flow',55,'Деньги могли уйти дальше через %.1f мин. после поступления (%s)'%((seq[n]['_dt']-seq[n-1]['_dt']).total_seconds()/60, ids[n-1]), [ids[n-1],ids[n]])
 
+    episodes = detect_patterns(rows, outgoing, incoming, paths, add) if extended else []
     features = []
     all_times={a:[rows[j]['_dt'] for j in idx] for a,idx in outgoing.items()}
     in_times={a:[rows[j]['_dt'] for j in idx] for a,idx in incoming.items()}
@@ -254,7 +256,7 @@ def analyse(text):
                 accounts=[first['sender_account'],first['receiver_account'],last['receiver_account']],
                 amounts=[first['amount'],last['amount']],minutes=round((end-start).total_seconds()/60,1),
                 score=max(first['risk_score'],last['risk_score'])))
-    return dict(rows=rows,accounts=accounts,routes=routes,chains=chains,
+    return dict(rows=rows,accounts=accounts,routes=routes,chains=chains,episodes=episodes,
                 communities=communities(rows),stats=dict(transactions=len(rows),accounts=len(accounts),
                 amount=round(math.fsum(r['amount'] for r in rows),2),high=sum(v>=70 for v in scores.values())),
                 quality=dict(valid_rows=len(rows),required_columns=len(REQUIRED),history_limited=sum(r['history_count']<3 for r in rows),first=rows[0]['timestamp'],last=rows[-1]['timestamp']),

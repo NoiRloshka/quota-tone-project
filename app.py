@@ -41,9 +41,11 @@ def assistant_facts(result, account_id):
         raise ValueError('Выберите счёт')
     account=result['accounts'][account_id]
     rows=sorted((r for r in result['rows'] if account_id in (r['sender_account'],r['receiver_account'])),key=lambda r:-r['risk_score'])[:10]
+    patterns = {key: e['kind'] for e in result.get('episodes', [])
+                for key in e['transactions'] if account_id in e['accounts']}
     return dict(account_score=account['risk_score'],incoming=account['incoming'],outgoing=account['outgoing'],
                 chain_count=sum(account_id in c['accounts'] for c in result['routes']),
-                transactions=[dict(r,signal_transit=any(s['kind']=='flow' and not s['reason'].startswith('Круг') for s in r['signals']),
+                transactions=[dict(r,episode=patterns.get(r['transaction_id']),signal_transit=r['transaction_id'] not in patterns and any(s['kind']=='flow' and not s['reason'].startswith('Круг') for s in r['signals']),
                      signal_cycle=any(s['kind']=='flow' and s['reason'].startswith('Круг') for s in r['signals']),
                      signal_burst=any(s['kind']=='burst' for s in r['signals'])) for r in rows])
 
@@ -146,7 +148,7 @@ class Handler(BaseHTTPRequestHandler):
         key=os.environ.get('OPENAI_API_KEY'); model=os.environ.get('OPENAI_MODEL')
         if not key or not model: raise ValueError('Для ИИ-сводки задайте OPENAI_API_KEY и OPENAI_MODEL на сервере. Доступна локальная сводка без ИИ.')
         transactions=data['transactions'][:10]
-        facts={'account_score':max(0,min(100,int(data['account_score']))),'incoming':int(data['incoming']),'outgoing':int(data['outgoing']), 'chain_count':int(data['chain_count']), 'transactions':[{'id':'E'+str(i+1),'risk_score':int(x['risk_score']),'amount':float(x['amount']),'ml_percentile':float(x['ml_percentile']),'transit_signal':bool(x.get('signal_transit')),'cycle_signal':bool(x.get('signal_cycle')),'burst_signal':bool(x.get('signal_burst'))} for i,x in enumerate(transactions)]}
+        facts={'account_score':max(0,min(100,int(data['account_score']))),'incoming':int(data['incoming']),'outgoing':int(data['outgoing']), 'chain_count':int(data['chain_count']), 'transactions':[{'id':'E'+str(i+1),'risk_score':int(x['risk_score']),'amount':float(x['amount']),'ml_percentile':float(x['ml_percentile']),'linked_event':x.get('episode'),'transit_signal':bool(x.get('signal_transit')),'cycle_signal':bool(x.get('signal_cycle')),'burst_signal':bool(x.get('signal_burst'))} for i,x in enumerate(transactions)]}
         prompt='Составь краткий черновик для банковского аналитика по синтетическим данным. Только предоставленные факты, ссылки на ID E1 и т.д., не обвиняй. Назови возможное законное объяснение и вопрос для проверки. Данные: '+json.dumps(facts,ensure_ascii=False,allow_nan=False)
         payload=json.dumps({'model':model,'input':prompt,'max_output_tokens':500,'store':False}).encode()
         req=urllib.request.Request('https://api.openai.com/v1/responses',data=payload,headers={'Authorization':'Bearer '+key,'Content-Type':'application/json'},method='POST')

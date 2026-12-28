@@ -18,6 +18,61 @@ function renderRows(){if(!data)return;let term=$('#search').value.toLowerCase();
 $('#search').oninput=$('#filter').onchange=()=>{page=0;renderRows()};$('#download').onclick=()=>{if(!data){alert('Сначала загрузите данные.');return}let csv='transaction_id,risk_score\n'+data.rows.map(r=>`${'"'+r.transaction_id.replace(/"/g,'""')+'"'},${r.risk_score}`).join('\n')+'\n';const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='results.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
 $('#account').onchange=()=>openAccount($('#account').value);$('#depth').onchange=drawGraph;
 let selectedGroup=null
+function investigationAt(index){
+ return index < data.routes.length ? data.routes[index] : data.episodes[index-data.routes.length]
+}
+function renderInvestigations(){
+ const groups=[['Цепочки переводов',data.routes],['Связанные операции',data.episodes]]
+ let index=0
+ const options=groups.map(([label,items])=>items.length?
+  `<optgroup label="${label}">${items.map(c=>{
+   const i=index++,r=lookup.get(c.transactions[0])
+   return `<option value="${i}">${esc(c.title)} · ${esc(r.timestamp.slice(0,16))} · ${c.transactions.length} перев.</option>`
+  }).join('')}</optgroup>`:'').join('')
+ $('#route-list').innerHTML=index?`<label>Выберите случай <select id="route-select">${options}</select></label>`:''
+ if(index)$('#route-select').onchange=e=>{activeCase=+e.target.value;renderCase();showRoute(activeCase)}
+}
+function showEpisode(c,box){
+ const rows=c.transactions.map(id=>lookup.get(id))
+ const checks={
+  pool:'Проверьте, мог ли это быть общий сбор на покупку или расчёт с поставщиком.',
+  reunion:'Сверьте назначение переводов. Через разные счета могли проходить выплаты по одному договору.',
+  repeat:'Сравните переводы со счетами за услуги или регулярными платежами.',
+  night:'Уточните часовой пояс и проверьте, могли ли это быть запланированные выплаты.'
+ }
+ box.innerHTML=`<div class="panel-heading"><h2>${esc(c.title)}</h2><button class="outline" id="map">На карте →</button></div>
+  <p class="replay-story">${esc(c.reason)}</p>
+  <p class="hint">${checks[c.kind]||checks.repeat}</p>
+  <div class="episode-list">${rows.map(r=>`<button class="episode-row" data-tx="${esc(r.transaction_id)}">
+  <span>${esc(r.timestamp.slice(5))}</span><span>${esc(r.sender_account)} → ${esc(r.receiver_account)}</span>
+  <b>${money(r.amount)}</b><span class="text-link">${esc(r.transaction_id)} →</span></button>`).join('')}</div>`
+ $('#map').onclick=()=>openAccount(c.center,c)
+}
+function positionBranch(c,nodes,pos){
+ if(c.kind==='reunion'){
+  const mid=nodes.filter(n=>c.roles[n]==='Посредник')
+  for(const n of nodes){
+   if(n===c.center)pos.set(n,[115,270])
+   else if(c.roles[n]==='Получатель')pos.set(n,[735,270])
+   else pos.set(n,[425,65+400*mid.indexOf(n)/Math.max(mid.length-1,1)])
+  }
+ }else{
+  pos.set(c.center,[425,270])
+  const outer=nodes.filter(n=>n!==c.center)
+  outer.forEach((n,i)=>{
+   const angle=2*Math.PI*i/outer.length
+   pos.set(n,[425+310*Math.cos(angle),270+187*Math.sin(angle)])
+  })
+ }
+}
+function accountContext(id){
+ const flagged=data.rows.filter(r=>r.risk_score>=70&&(r.sender_account===id||r.receiver_account===id))
+ const sent=flagged.filter(r=>r.sender_account===id).length,received=flagged.filter(r=>r.receiver_account===id).length
+ const role=selectedChain?.roles?.[id]||(
+  sent&&received?'Есть входящие и исходящие переводы':sent?'Отправитель':received?'Получатель':'')
+ return flagged.length?`<p class="account-role">${esc(role)}<br>Высокий риск · ${flagged.length} перев. на ${money(flagged.reduce((sum,r)=>sum+r.amount,0))}</p>`:''
+}
+
 function drawGraph(){
  if(!data||!$('#account').value)return
  $('#summary-result').textContent='';renderMarks()
@@ -32,11 +87,22 @@ function drawGraph(){
  }
  let all=mode==='route'?[...new Set(selectedChain.accounts)]:mode==='group'?selectedGroup.accounts:[...distance.keys()]
  const priority=(a,b)=>(distance.get(a)??99)-(distance.get(b)??99)||data.accounts[b].risk_score-data.accounts[a].risk_score||a.localeCompare(b)
- const nodes=mode==='route'?all.slice(0,18):[center,...all.filter(x=>x!==center).sort(priority)].slice(0,18)
+ // A truncated reunion must retain its two terminal accounts.
+ const nodes=mode==='route'?(selectedChain.kind==='reunion'?
+  [...all.filter(n=>selectedChain.roles[n]!=='Посредник'),...all.filter(n=>selectedChain.roles[n]==='Посредник')].slice(0,8):
+  all.slice(0,18)):[center,...all.filter(x=>x!==center).sort(priority)].slice(0,18)
  const set=new Set(nodes), pos=new Map()
- if(mode==='route'){
+ if(mode==='route'&&selectedChain.kind){
+  positionBranch(selectedChain,nodes,pos)
+ }else if(mode==='route'&&selectedChain.accounts[0]===selectedChain.accounts.at(-1)){
+  nodes.forEach((n,i)=>pos.set(n,[425+255*Math.sin(i*2*Math.PI/nodes.length),270-170*Math.cos(i*2*Math.PI/nodes.length)]))
+ }else if(mode==='route'){
   // Ordered path; close a loop by drawing its final arrow back to the start.
-  nodes.forEach((n,i)=>pos.set(n,[100+650*(i%5)/Math.min(4,Math.max(1,nodes.length-1)),100+Math.floor(i/5)*115]))
+  const cols=Math.min(5,nodes.length)
+  nodes.forEach((n,i)=>{
+   const row=Math.floor(i/cols),col=row%2?cols-1-i%cols:i%cols
+   pos.set(n,[100+650*col/Math.max(1,cols-1),nodes.length<=5?270:90+row*115])
+  })
  }else{
   const rings=mode==='neighbors'&&depth===2
   nodes.filter(n=>n!==center).forEach((n,i)=>{
@@ -68,6 +134,12 @@ function drawGraph(){
   const [x,y]=pos.get(n),score=data.accounts[n].risk_score,color=score>=70?'#bf654f':score>=40?'#bd9658':'#7c9b86'
   html+=`<g class="node" data-id="${esc(n)}" tabindex="0" role="button" aria-label="Счёт ${esc(n)}, риск ${score}"><circle cx="${x}" cy="${y}" r="19" fill="${color}" stroke="${n===center?'var(--accent)':'var(--paper)'}" stroke-width="${n===center?4:2}"/><text x="${x}" y="${y+4}" fill="#102521" font-weight="700" text-anchor="middle" font-size="12">${score}</text><text x="${x}" y="${y+34}" fill="currentColor" text-anchor="middle" font-size="12">${esc(n.length>16?n.slice(0,13)+'…':n)}</text><title>${esc(n)}</title></g>`
  })
+ if(selectedChain?.roles&&nodes.length<=8){
+  for(const n of nodes){
+   const [x,y]=pos.get(n)
+   html+=`<text x="${x}" y="${y-29}" fill="currentColor" font-size="13" text-anchor="middle">${esc(selectedChain.roles[n])}</text>`
+  }
+ }
  svg.innerHTML=html
  const bind=(el,action)=>{el.onclick=action;el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();action()}}}
  svg.querySelectorAll('.node').forEach(n=>bind(n,()=>openAccount(n.dataset.id)))
@@ -78,12 +150,12 @@ function drawGraph(){
   $('#edge-list').hidden=false;$('#edge-list').scrollIntoView({block:'nearest'})
  }))
  $('#edge-list').hidden=true
- $('#graph-context').innerHTML=`<div class="graph-context"><span>${mode==='route'?'Маршрут расследования':mode==='group'?'Группа '+selectedGroup.id:'Окружение счёта'} · ${nodes.length} из ${all.length} счетов · ${visible.length} связей</span>${mode!=='neighbors'?'<button class="text-link" id="show-neighbors">Показать окружение →</button>':''}</div>`
+ $('#graph-context').innerHTML=`<div class="graph-context"><span>${mode==='route'?esc(selectedChain.title):mode==='group'?'Группа '+selectedGroup.id:'Окружение счёта'} · ${nodes.length} из ${all.length} счетов · ${visible.length} связей</span>${mode!=='neighbors'?'<button class="text-link" id="show-neighbors">Показать окружение →</button>':''}</div>`
  if($('#show-neighbors'))$('#show-neighbors').onclick=()=>openAccount(center)
  $('#depth').disabled=mode!=='neighbors'
  $('#mark-account').textContent=markedAccounts.has(center)?'✓ Отмечено для проверки':'Отметить для проверки'
  const a=data.accounts[center],group=data.communities.find(g=>g.accounts.includes(center))
- $('#account-detail').innerHTML=`<h2>${esc(center)}</h2><p><span class="pill risk-${a.risk_score>=70?'high':a.risk_score>=40?'medium':'low'}">${a.risk_level} риск · ${a.risk_score}/100</span></p><p>Получил: ${a.incoming} перев.<br>Отправил: ${a.outgoing} перев.</p><p>${esc(plainReason(a.reasons[0]))}</p><p>Группа ${group?.id} · ${group?.size} счетов</p><p class="hint">Нажмите на счёт или стрелку, чтобы посмотреть детали.${all.length>nodes.length||grouped.size>visible.length?' Часть связей скрыта для читаемости. Полный список доступен в операциях.':''}</p>`
+ $('#account-detail').innerHTML=`<h2>${esc(center)}</h2><p><span class="pill risk-${a.risk_score>=70?'high':a.risk_score>=40?'medium':'low'}">${a.risk_level} риск · ${a.risk_score}/100</span></p>${accountContext(center)}<p>Получил: ${a.incoming} перев.<br>Отправил: ${a.outgoing} перев.</p><p>${esc(plainReason(a.reasons[0]))}</p><p>Группа ${group?.id} · ${group?.size} счетов</p><p class="hint">Нажмите на счёт или стрелку, чтобы посмотреть детали.${all.length>nodes.length||grouped.size>visible.length?' Часть связей скрыта для читаемости. Полный список доступен в операциях.':''}</p>`
 }
 function relevant(){if(!data||!$('#account').value)throw Error('Сначала загрузите данные и выберите счёт.');let id=$('#account').value;return {id,account:data.accounts[id],rows:data.rows.filter(x=>x.sender_account===id||x.receiver_account===id).sort((a,b)=>b.risk_score-a.risk_score)}}
 function save(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
@@ -102,7 +174,10 @@ $('#ai-summary').onclick=async()=>{
   if(context!==data||chosen!==$('#account').value)return
   const text=esc(result.text).replace(/\bE[0-9]+\b/g,id=>Object.prototype.hasOwnProperty.call(result.alias_map,id)?`<button class="text-link" data-tx="${esc(result.alias_map[id])}">${esc(result.alias_map[id])}</button>`:id)
   $('#summary-result').innerHTML=`<b>ИИ-черновик для аналитика</b><p>${text}</p><small>Проверьте выводы по указанным операциям. ИИ может ошибаться.</small>`
- }catch(e){if(context===data&&chosen===$('#account').value)$('#summary-result').textContent=e.message}
+ }catch(e){if(context===data&&chosen===$('#account').value){
+  $('#summary').onclick()
+  $('#summary-result').insertAdjacentHTML('afterbegin',`<p class="hint">${esc(e.message)} Показана локальная сводка без ИИ.</p>`)
+ }}
  finally{$('#ai-summary').disabled=false}
 };
 async function showCrypto(csv,source){
@@ -135,7 +210,11 @@ $('#show-model').onclick=async()=>{
   const response=await fetch('/model_evaluation.json',{cache:'no-store'})
   if(!response.ok)throw Error('Отчёт эксперимента не найден. Запустите python3 model_experiment.py.')
   const m=await response.json(),pct=x=>(100*x).toFixed(1)+'%'
-  $('#model-result').innerHTML=`<p>Отдельный тест: ${m.test_rows} искусственных операций. Обучение: ${m.train_rows}, настройка: ${m.validation_rows}.</p><div class="table-wrap"><table><thead><tr><th>Модель</th><th>Точность</th><th>Полнота</th><th>F1</th></tr></thead><tbody><tr><td>Текущая</td><td>${pct(m.test_baseline.precision)}</td><td>${pct(m.test_baseline.recall)}</td><td>${pct(m.test_baseline.f1)}</td></tr><tr><td>Экспериментальная</td><td>${pct(m.test_challenger.precision)}</td><td>${pct(m.test_challenger.recall)}</td><td>${pct(m.test_challenger.f1)}</td></tr></tbody></table></div><p>Экспериментальная модель находит больше размеченных случаев, но создаёт больше ложных тревог. Она не включена в оценки для жюри.</p>`
+  const entries=[['Trace 3.0',m.test_v3],['Trace 3.1',m.test_baseline],['Регрессия',m.test_challenger]]
+  $('#model-result').innerHTML=`<p>Тест на ${m.test_rows} искусственных операциях. Обучение на ${m.train_rows}, настройка на ${m.validation_rows}.</p>
+   <div class="table-wrap"><table><thead><tr><th>Метод</th><th>Точность</th><th>Полнота</th><th>F1</th><th>Ложные тревоги</th><th>Пропуски</th></tr></thead>
+   <tbody>${entries.map(([label,r])=>`<tr><td>${label}</td><td>${pct(r.precision)}</td><td>${pct(r.recall)}</td><td>${pct(r.f1)}</td><td>${r.fp}</td><td>${r.fn}</td></tr>`).join('')}</tbody></table></div>
+   <p>Выгрузка использует Trace 3.1. У эксперимента своя разметка. Качество на файле организаторов определяет жюри.</p>`
  }catch(e){$('#model-result').textContent=e.message}
 }
 
@@ -183,8 +262,8 @@ function renderReview(report) {
    <p>Ложные тревоги <b>${r.fp}</b> · Пропуски <b>${r.fn}</b></p>`
   function examples(items,title) {
    if(!items.length)return ''
-   return `<details><summary>${title} (${Math.min(5,items.length)} из ${items.length})</summary>
-    <p>${items.slice(0,5).map(x=>`<button type="button" class="text-link" data-review="${esc(x.id)}">${esc(x.id)} · ${x.score}/100</button>`).join(' · ')}</p></details>`
+   return `<details><summary>${title} (${Math.min(20,items.length)} из ${items.length})</summary>
+    <p>${items.slice(0,20).map(x=>`<button type="button" class="text-link" data-review="${esc(x.id)}">${esc(x.id)} · ${x.score}/100</button>`).join(' · ')}</p></details>`
   }
   const links=$('#review-links')
   links.innerHTML=examples(r.alarms,'Ложные тревоги с наибольшим риском')+
@@ -245,7 +324,7 @@ function cryptoGraph(rows){
 function renderCommunities(){
  if(!data)return
  const box=$('#community-list'),groups=data.communities
- box.innerHTML=`<summary>Группы связанных счетов (${groups.length})</summary><p>Связанные счётами переводы образуют группы. Это не доказывает сговор.</p><label>Выбрать группу <select id="group-select"><option value="">Выберите группу</option>${groups.map(g=>`<option value="${g.id}">Группа ${g.id} · ${g.size} счетов</option>`).join('')}</select></label>`
+ box.innerHTML=`<summary>Группы связанных счетов (${groups.length})</summary><p>Счета объединены по частоте переводов между ними. Это не доказывает сговор.</p><label>Выбрать группу <select id="group-select"><option value="">Выберите группу</option>${groups.map(g=>`<option value="${g.id}">Группа ${g.id} · ${g.size} счетов</option>`).join('')}</select></label>`
  $('#group-select').onchange=e=>{
   const group=groups.find(g=>g.id===+e.target.value)
   if(!group)return
@@ -305,7 +384,7 @@ function renderMarks(){
 function inspect(id){
  closeGuide();stopReplay()
  const r=lookup.get(id),dlg=$('#detail');if(!r)return
- const routes=data.routes.map((c,i)=>({c,i})).filter(({c})=>c.transactions.includes(id))
+ const routes=[...data.routes,...data.episodes].map((c,i)=>({c,i})).filter(({c})=>c.transactions.includes(id)).sort((a,b)=>Number(!!b.c.kind)-Number(!!a.c.kind))
  dlg.innerHTML=`<button class="outline close" aria-label="Закрыть">×</button><h2>Операция ${esc(id)}</h2>
  <p>${esc(r.timestamp)} · ${esc(r.channel)} · ${esc(r.city)}</p>
  <h1>${money(r.amount)}</h1>
@@ -314,17 +393,18 @@ function inspect(id){
  <h2>Почему стоит обратить внимание</h2>
  <ul class="reason-list">${r.reasons.map(x=>`<li>${esc(x.replace('Isolation Forest, процентиль необычности','Необычность среди операций, процентиль'))}</li>`).join('')}</ul>
  <p>Проверьте назначение перевода и связь между участниками. Оценка не доказывает нарушение.</p>
- ${routes.length?`<button class="primary" data-route="${routes[0].i}">Посмотреть маршрут →</button>`:`<button class="primary" data-acc="${esc(r.sender_account)}">Посмотреть связи →</button>`}
+ ${routes.length?`<button class="primary" data-route="${routes[0].i}">${routes[0].c.kind?'Посмотреть связанные операции':'Посмотреть маршрут'} →</button>`:`<button class="primary" data-acc="${esc(r.sender_account)}">Посмотреть связи →</button>`}
  <details class="technical"><summary>Как рассчитаны баллы</summary>
  ${r.signals.map(x=>`<div class="part"><span>${esc(x.reason)}${(x.evidence||[]).length?`<small class="evidence">${x.evidence.map(id=>`<button class="text-link" data-tx="${esc(id)}">${esc(id)}</button>`).join(' ')}</small>`:''}</span><b>+${x.points}</b></div>`).join('')||'Нет выраженных сигналов'}
  <p>Сумма баллов ограничена 100. Процентиль необычности: ${r.ml_percentile}. Предыдущих операций отправителя: ${r.history_count}.${r.history_count<3?' Истории недостаточно для надёжного сравнения привычных сумм.':''}</p></details>
- ${routes.slice(1).map(({c,i})=>`<button class="text-link" data-route="${i}">Другой маршрут · ${c.transactions.length} перев. →</button>`).join('')}`
+ ${routes.slice(1).map(({c,i})=>`<button class="text-link" data-route="${i}">${esc(c.title)} · ${c.transactions.length} перев. →</button>`).join('')}`
  dlg.querySelector('.close').onclick=()=>dlg.close()
  if(!dlg.open)dlg.showModal()
 }
 function showRoute(index){
  stopReplay()
- const c=data.routes[index],box=$('#featured'); $('#case-workspace').prepend(box)
+ const c=investigationAt(index),box=$('#featured'); $('#case-workspace').prepend(box)
+ if(c?.kind){showEpisode(c,box);return}
  if(!c){box.innerHTML='<p>Совпадающих по сумме и времени переводов нет.</p>';return}
  const rows=c.transactions.map(id=>lookup.get(id)),max=rows.length
  box.innerHTML=`<div class="panel-heading"><div><h2>${c.title} · ${max} перев.</h2>
@@ -335,7 +415,7 @@ function showRoute(index){
  ${i<max?`<button class="leg" data-tx="${esc(rows[i].transaction_id)}">${money(rows[i].amount)}<i></i><small>${rows[i].timestamp.slice(11)}</small></button>`:''}`).join('')}</div></div>
  <div class="controls"><button id="play" class="primary">${icon('play')} Воспроизвести</button>
  <input aria-label="Шаг маршрута" type="range" min="1" max="${max}" value="${max}" id="step"><button id="current" class="text-link"></button>
- <button id="map" class="outline">На графе →</button></div>
+ <button id="map" class="outline">На карте →</button></div>
  <div id="replay-story" class="replay-story" aria-live="polite"></div><p class="hint">Совпадение сумм и времени не доказывает, что переведены те же деньги.</p>`
  const step=$('#step')
  function paint(n){
@@ -377,14 +457,15 @@ function render(){
  for(const k of ['transactions','accounts','high'])$('#stat-'+k).textContent=data.stats[k]
  $('#stat-amount').textContent=money(data.stats.amount)
  $('#account').innerHTML=Object.values(data.accounts).sort((a,b)=>b.risk_score-a.risk_score||a.id.localeCompare(b.id)).map(a=>`<option value="${esc(a.id)}">${esc(a.id)} · ${a.risk_score}</option>`).join('')
- $('#route-list').innerHTML=data.routes.length?`<label>Выберите маршрут <select id="route-select">${data.routes.map((c,i)=>`<option value="${i}">${i+1}. ${esc(c.title)} · ${c.transactions.length} перев. · ${c.score}/100</option>`).join('')}</select></label>`:'<p class="empty">В этом файле возможные маршруты не найдены. Проверьте отдельные операции.</p>'
- if($('#route-select'))$('#route-select').onchange=e=>{activeCase=+e.target.value;renderCase();showRoute(activeCase)}
+ renderInvestigations()
  $('#top-list').innerHTML=[...data.rows].sort((a,b)=>b.risk_score-a.risk_score).slice(0,3).map(r=>`<button class="entry" data-tx="${esc(r.transaction_id)}"><b>${esc(r.transaction_id)}</b><span>${esc(plainReason(r.reasons[0]))}</span><span>${money(r.amount)}</span><b class="pill risk-${r.risk_score>=70?'high':r.risk_score>=40?'medium':'low'}">${r.risk_score}/100</b></button>`).join('')
  document.body.classList.add('ready');renderRows();renderCommunities();renderInsights()
  $('#dataset-caption').textContent=`${$('#filename').textContent} · Проверено ${data.stats.transactions} операций.`
- const best=data.routes.findIndex(c=>c.score>=70)
- $('#next-title').textContent=best>=0?'Начните с возможной цепочки':data.stats.high?'Начните с операций высокого риска':'Изучите результаты'
- $('#next-text').textContent=best>=0?`${data.routes[best].transactions.length} переводов связаны по времени и суммам. Проверьте путь денег.`:data.stats.high?`${data.stats.high} операций с высоким приоритетом проверки.`:'Высокий риск не найден. При необходимости изучите остальные операции.'
+ const routeBest=data.routes.findIndex(c=>c.score>=70)
+ const best=routeBest>=0?routeBest:data.episodes.length?data.routes.length:-1
+ const recommended=best>=0?investigationAt(best):null
+ $('#next-title').textContent=recommended?(recommended.kind?'Начните со связанных операций':'Начните с возможной цепочки'):data.stats.high?'Начните с операций высокого риска':'Изучите результаты'
+ $('#next-text').textContent=recommended?(recommended.kind?recommended.reason:`${recommended.transactions.length} переводов связаны по времени и суммам. Проверьте путь денег.`):data.stats.high?`${data.stats.high} операций с высоким приоритетом проверки.`:'Высокий риск не найден. При необходимости изучите остальные операции.'
  $('#next-case').textContent=best>=0?'Открыть расследование →':'Посмотреть операции →'
  $('#next-case').onclick=()=>{if(best>=0){activeCase=best;navigate('routes')}else{ $('#filter').value=data.stats.high?'high':'all';$('#search').value='';page=0;renderRows();navigate('transactions')}}
  $('#export-main').onclick=()=>$('#download').click()
@@ -415,9 +496,9 @@ function renderCase(){
  const box=$('#case-workspace')
  const old=$('#case-fields')
  if(old)old.remove()
- if(!data||!data.routes[activeCase]){return}
+ if(!data||!investigationAt(activeCase)){return}
  if($('#route-select'))$('#route-select').value=activeCase
- const c=data.routes[activeCase],state=caseNotes.get(activeCase)||{status:'Новое',note:''}
+ const c=investigationAt(activeCase),state=caseNotes.get(activeCase)||{status:'Новое',note:''}
  const div=document.createElement('div');div.id='case-fields';div.className='panel'
  div.innerHTML=`<h2>Решение аналитика</h2><p>Оставьте заметку и выберите статус проверки.</p>
  <label>Статус <select id="case-status">${['Новое','На проверке','Требует уточнения','Объяснено','Завершено'].map(x=>`<option ${state.status===x?'selected':''}>${x}</option>`).join('')}</select></label>
@@ -426,11 +507,11 @@ function renderCase(){
  box.append(div)
  const saveNote=()=>caseNotes.set(activeCase,{status:$('#case-status').value,note:$('#case-note').value})
  $('#case-status').onchange=saveNote;$('#case-note').oninput=saveNote
- $('#case-print').onclick=()=>printSheet(c.transactions.map(id=>lookup.get(id)),`Расследование ${activeCase+1} · ${c.title}`,caseNotes.get(activeCase),c.accounts)
+ $('#case-print').onclick=()=>printSheet(c.transactions.map(id=>lookup.get(id)),`Расследование ${activeCase+1} · ${c.title}`,caseNotes.get(activeCase),c.kind?[]:c.accounts,c.reason)
 }
-function printSheet(rows,title,state,accounts=[]){
+function printSheet(rows,title,state,accounts=[],description=''){
  $('#print-sheet').innerHTML=`<h1>Trace · ${esc(title)}</h1><p>Учебные данные. Приоритет проверки; решение принимает аналитик.</p>
- ${accounts.length?`<div class="print-route">${accounts.map((id,i)=>`<span>${esc(id)}</span>${rows[i]?`<small> → ${money(rows[i].amount)} → </small>`:''}`).join('')}</div>`:`<svg viewBox="0 0 850 540" width="100%">${$('#graph').innerHTML}</svg>`}
+ ${description?`<p>${esc(description)}</p>`:accounts.length?`<div class="print-route">${accounts.map((id,i)=>`<span>${esc(id)}</span>${rows[i]?`<small> → ${money(rows[i].amount)} → </small>`:''}`).join('')}</div>`:`<svg viewBox="0 0 850 540" width="100%">${$('#graph').innerHTML}</svg>`}
  ${state?`<p>Статус: ${esc(state.status)}</p><p>Заметка: ${esc(state.note)}</p>`:''}
  <table><thead><tr><th>Операция</th><th>Дата</th><th>Направление</th><th>Сумма</th><th>Баллы и основания</th></tr></thead>
  <tbody>${rows.map(r=>`<tr><td>${esc(r.transaction_id)}</td><td>${esc(r.timestamp)}</td><td>${esc(r.sender_account)} → ${esc(r.receiver_account)}</td><td>${money(r.amount)}</td><td>${r.risk_score}/100 · ${esc(r.reasons.join('; '))}</td></tr>`).join('')}</tbody></table>
@@ -465,7 +546,7 @@ function showGuide(index){
  $('#guide').hidden=false
  $('#guide-step').textContent=`Шаг ${index+1} из ${guideSteps.length}`
  $('#guide-title').textContent=step.title
- $('#guide-text').textContent=step.view==='routes'&&!data.routes.length?'В текущих данных нет подходящего маршрута. Следующий шаг покажет связи счетов.':step.text
+ $('#guide-text').textContent=step.view==='routes'&&investigationAt(activeCase)?.kind?'Откройте карту или нажмите перевод, чтобы проверить факты.':step.view==='routes'&&!data.routes.length?'В текущих данных нет подходящего маршрута. Следующий шаг покажет связи счетов.':step.text
  $('#guide-back').disabled=index===0
  $('#guide-next').textContent=index===guideSteps.length-1?'Готово':'Далее'
  guideTarget.scrollIntoView({block:'nearest', behavior:'auto'})
@@ -482,6 +563,7 @@ function setBusy(busy){
 }
 async function load(file,source='case'){
  const request=++requestId
+ ++labelRequest
  closeGuide()
  navigate('overview')
  $('#notice').textContent='Читаем файл и рассчитываем оценки…'
@@ -536,7 +618,7 @@ $('#case-data').onclick=()=>load(null,'case')
 $('#clear-data').onclick=async()=>{
  if(!data)return
  if(!confirm('Очистить текущий набор, заметки и оценки?'))return
- ++requestId;stopReplay();closeGuide();const previous=data
+ ++requestId;++labelRequest;stopReplay();closeGuide();const previous=data
  data=null;lookup.clear();caseNotes.clear();markedAccounts.clear();selectedChain=null;selectedGroup=null
  if(previous.session)post('/clear',{session:previous.session}).catch(()=>{})
  document.body.classList.remove('ready');setBusy(false)
