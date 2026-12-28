@@ -27,8 +27,10 @@ def build(output, *, sample=False):
     js = 'const snapshotStorage={getItem(){},setItem(){}};\n'+js+f"""
 data = {payload}
 $('#filename').textContent={json.dumps(label, ensure_ascii=False)}
-document.querySelectorAll('#replace-data,#clear-data,#ai-summary,[data-view="crypto"],[data-view="quality"]').forEach(el=>el.remove())
+document.querySelectorAll('#replace-data,#clear-data,[data-view="crypto"],[data-view="quality"]').forEach(el=>el.remove())
 $('#notice').textContent='Автономный просмотр. Для загрузки других файлов и ИИ запустите сервер.'
+offlineSnapshot=true
+paintAssistantStatus()
 render()
 """
     html = html.replace('<link rel="stylesheet" href="/style.css">','<style>'+css+'</style>')

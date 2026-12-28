@@ -103,6 +103,20 @@ class Security(unittest.TestCase):
             (root/'transactions.csv').write_text(DEMO)
             h.path='/source.json';h.do_GET()
             self.assertEqual(responses[-1],(200,{'case_available':True}))
+    def test_browser_query_parameters_keep_allowlist(self):
+        h=Handler.__new__(Handler)
+        h.allowed=lambda: True
+        h.wfile=io.BytesIO()
+        responses=[]
+        h.respond=lambda code,result: responses.append(code)
+        h.send_response=lambda code: responses.append(code)
+        h.send_header=lambda *args: None
+        h.end_headers=lambda: None
+        h.path='/?utm_source=chatgpt.com';h.do_GET()
+        self.assertEqual(responses[-1],200)
+        self.assertIn(b'TRACE',h.wfile.getvalue())
+        h.path='/unknown?file=transactions.csv';h.do_GET()
+        self.assertEqual(responses[-1],404)
     def test_dense_network_budget(self):
         # Repeated artificial transfers cause many competing pairs; reject safely.
         lines=[DEMO.splitlines()[0]]

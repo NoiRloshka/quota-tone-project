@@ -40,7 +40,17 @@ let testData=sourceFile(args[0])
 eval(script+'\ndata='+testData+';\n'+`
 render()
 if(!document.body.classList.contains('ready'))fail('missing ready state')
+if(!$('#risk-distribution').innerHTML.includes('data-risk="high"')||!$('#risk-distribution').innerHTML.includes('>'+data.stats.high+'</strong>'))fail('distribution does not use calculated counts')
 const acc=Object.keys(data.accounts)[0];$('#account').value=acc;$('#depth').value='1'
+setAssistantTarget()
+if(!$('#assistant-evidence').innerHTML.includes(data.accounts[acc].risk_score+'/100')||!$('#assistant-evidence').innerHTML.includes('data-tx='))fail('missing grounded AI context')
+const firstTx=data.rows[0].transaction_id
+if(!mentionCandidates(firstTx).some(x=>x.kind==='transaction'&&x.id===firstTx))fail('mention search failed')
+addMention('transaction',firstTx)
+if(!$('#chat-attachments').innerHTML.includes(firstTx)||chatRefs.length!==1)fail('mention attachment missing')
+if(!typedRefs('Почему @'+firstTx+'?').some(x=>x.id===firstTx))fail('typed mention missing')
+const safe=chatAnswerHTML('<script>E1</script> E999',{E1:{kind:'transaction',id:firstTx}})
+if(safe.includes('<script>')||!safe.includes('data-tx=')||!safe.includes('неподтверждённая ссылка'))fail('chat escaping or reference grounding')
 if(!relevant().rows.every(r=>r.sender_account===acc||r.receiver_account===acc))fail('incorrect account rows')
 $('#summary').onclick()
 if(!$('#summary-result').innerHTML.includes('Локальная сводка'))fail('missing summary')
@@ -73,5 +83,17 @@ closeGuide()
 if(!$('#guide').hidden||$('.toolbar').classList.contains('guided'))fail('guide cleanup failed')
 inspect(data.rows[0].transaction_id)
 if(!$('#detail').innerHTML.includes('Как рассчитаны баллы'))fail('missing details')
+const cryptoRows=[
+ {from_type:'bank',from_id:acc,to_type:'wallet',to_id:'W1'},
+ {from_type:'wallet',from_id:'W1',to_type:'wallet',to_id:'W2'},
+ {from_type:'wallet',from_id:'W2',to_type:'wallet',to_id:'W3'},
+ {from_type:'wallet',from_id:'W3',to_type:'wallet',to_id:'W4'},
+ {from_type:'wallet',from_id:'WIN',to_type:'bank',to_id:acc},
+ {from_type:'wallet',from_id:'UNRELATED',to_type:'wallet',to_id:'OTHER'}
+]
+const links=cryptoReachability(cryptoRows)
+if(!links.some(x=>x.wallet==='W2'&&x.depth===2&&!x.incoming)||!links.some(x=>x.wallet==='WIN'&&x.incoming&&x.depth===1))fail('missing explicit wallet connections')
+if(links.some(x=>x.wallet==='W4'||x.wallet==='UNRELATED'))fail('crypto depth or disconnected wallet')
+if(!cryptoLinks(cryptoRows).includes('Связанных кошельков'))fail('missing crypto summary')
 log('Frontend function smoke passed')
 `)

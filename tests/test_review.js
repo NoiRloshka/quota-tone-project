@@ -25,6 +25,8 @@ check(reviewAt([['x',80,0]],70).recall===null,'no positives')
 check(reviewAt([['x',20,0]],70).f1===null,'undefined F1')
 renderReview({review:rows,labeled:6,total:8})
 check($('#review-links').innerHTML.includes('data-review="e"'),'missing link')
+check($('#review-summary').innerHTML.includes('Матрица ошибок') && $('#review-summary').innerHTML.includes('Ложные тревоги'),'missing visual error matrix')
+check($('#review-summary').innerHTML.includes('33,3%'),'displayed precision')
 check($('#quality-result').innerHTML.includes('6 из 8'),'partial labels')
 $('#review-threshold').value='40'
 $('#review-threshold').onchange()
