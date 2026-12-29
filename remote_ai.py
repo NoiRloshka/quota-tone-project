@@ -1,4 +1,4 @@
-"""Trace-to-Trace API client. Configuration is server-side, never in HTML."""
+"""Fraudlytics peer API client. Configuration is server-side, never in HTML."""
 import json
 import os
 import re
@@ -16,7 +16,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def validate_config(url, key):
     if not isinstance(url, str) or not isinstance(key, str) or not KEY_RE.fullmatch(key):
-        raise ValueError('Нужен URL Trace AI и действительный API-ключ.')
+        raise ValueError('Нужен URL Fraudlytics AI и действительный API-ключ.')
     address = urllib.parse.urlsplit(url)
     # Only a private Tailscale Serve HTTPS hostname, no credentials, paths,
     # public arbitrary origins or plaintext. TLS validation remains enabled.
@@ -33,7 +33,7 @@ def config():
 
 def request(path, payload=None, timeout=5):
     if path not in ('/v1/status','/v1/chat'):
-        raise ValueError('Неизвестный метод Trace AI.')
+        raise ValueError('Неизвестный метод Fraudlytics AI.')
     url, key = config()
     data = None if payload is None else json.dumps(payload, ensure_ascii=False, allow_nan=False).encode()
     if data is not None and len(data) > MAX_PAYLOAD:
@@ -45,18 +45,18 @@ def request(path, payload=None, timeout=5):
         with opener.open(req, timeout=timeout) as response:
             raw = response.read(MAX_PAYLOAD+1)
             if len(raw)>MAX_PAYLOAD:
-                raise ValueError('Слишком большой ответ Trace AI.')
+                raise ValueError('Слишком большой ответ Fraudlytics AI.')
             answer = json.loads(raw)
     except urllib.error.HTTPError as exc:
         if exc.code in (401,403):
-            raise ValueError('Trace AI отказал в доступе. Проверьте ключ и доступ в Tailscale.') from None
+            raise ValueError('Fraudlytics AI отказал в доступе. Проверьте ключ и доступ в Tailscale.') from None
         if exc.code == 429:
             raise ValueError('Удалённый ИИ занят или достиг лимита. Повторите позже.') from None
-        raise ValueError('Trace AI недоступен или вернул ошибку. Проверьте сервер на Mac.') from None
+        raise ValueError('Fraudlytics AI недоступен или вернул ошибку. Проверьте сервер на Mac.') from None
     except (OSError, urllib.error.URLError, TimeoutError, json.JSONDecodeError):
-        raise ValueError('Нет ответа от Trace AI. Проверьте Tailscale и запущенный сервер.') from None
+        raise ValueError('Нет ответа от Fraudlytics AI. Проверьте Tailscale и запущенный сервер.') from None
     if not isinstance(answer, dict) or answer.get('version')!=API_VERSION:
-        raise ValueError('Несовместимая версия Trace AI. Обновите код на обоих компьютерах.')
+        raise ValueError('Несовместимая версия Fraudlytics AI. Обновите код на обоих компьютерах.')
     return answer
 
 def status():
@@ -73,5 +73,5 @@ def chat(payload):
     result = request('/v1/chat', payload, timeout=135)
     if not isinstance(result.get('text'),str) or not result['text'].strip():
         raise ValueError('Удалённая модель не вернула ответ.')
-    return {'text':result['text'][:6000], 'model':str(result.get('model','Trace AI'))[:100],
+    return {'text':result['text'][:6000], 'model':str(result.get('model','Fraudlytics AI'))[:100],
             'truncated':result.get('truncated') is True}

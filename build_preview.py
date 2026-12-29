@@ -4,6 +4,7 @@ Default to the case CSV when available; label a fallback sample explicitly.
 Use --sample for a shareable snapshot containing only project-generated data.
 """
 import argparse
+import base64
 import json
 from pathlib import Path
 
@@ -22,6 +23,8 @@ def build(output, *, sample=False):
     data['investigation_preview'] = investigation_preview(data)
     payload = json.dumps(data, ensure_ascii=False).replace('<', r'\u003c')
     html = (BASE/'static/index.html').read_text()
+    icon = base64.b64encode((BASE / "static/fraudlytics-icon.webp").read_bytes()).decode("ascii")
+    html = html.replace("/fraudlytics-icon.webp", "data:image/webp;base64," + icon)
     css = (BASE/'static/style.css').read_text()
     js = (BASE/'static/app.js').read_text()
     js = js.replace("localStorage.", "snapshotStorage.")
@@ -44,6 +47,6 @@ render()
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--sample', action='store_true', help='Только независимый учебный пример')
-    parser.add_argument('--output', type=Path, default=BASE/'Trace.html')
+    parser.add_argument('--output', type=Path, default=BASE/'Fraudlytics.html')
     args = parser.parse_args()
     build(args.output, sample=args.sample)

@@ -1,4 +1,4 @@
-"""Independent, deterministic scenario simulator for TRACE. Uses no case CSV."""
+"""Independent, deterministic scenario simulator for Fraudlytics. Uses no case CSV."""
 import csv
 import io
 import random
@@ -89,7 +89,7 @@ def export_examples(directory, seed=911, groups=40):
 
 if __name__ == '__main__':
     import argparse
-    parser = argparse.ArgumentParser(description='Создать вымышленные переводы и метки для проверки Trace.')
+    parser = argparse.ArgumentParser(description='Создать вымышленные переводы и метки для проверки Fraudlytics.')
     parser.add_argument('directory', help='Новая папка для обоих CSV')
     parser.add_argument('--seed', type=int, default=911)
     parser.add_argument('--groups', type=int, default=40)

@@ -3,14 +3,14 @@
 .chains{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:19px;margin:0 0 16px}.chains-head{display:flex;justify-content:space-between;gap:20px}.chains-head p,.chains-head span{color:var(--muted);font-size:12px}.chain-list{display:flex;gap:8px;overflow:auto;margin-top:13px;padding-bottom:3px}.chain{min-width:250px;text-align:left;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;color:var(--text)}.chain.selected{border-color:var(--accent)}.chain b,.chain span{display:block;font-size:12px}.chain span{color:var(--muted);margin-top:4px}.detail-actions{display:grid;gap:8px;margin-top:18px}.detail-actions button{text-align:left}.summary{white-space:pre-line;margin-top:20px;font-size:13px}.summary p{margin:8px 0}.summary small{color:var(--muted)}
 .pill.risk-low{background:#eaf1eb;color:#426f53}.pill.risk-medium{background:#f5eddf;color:#856128}.pill.risk-high{background:#f5e3dc;color:#a44531}body.dark .pill.risk-low{background:#34473a;color:#b7d6bf}body.dark .pill.risk-medium{background:#4a4030;color:#e8c891}body.dark .pill.risk-high{background:#50362f;color:#f0ac97}
 
-/* Trace · station map */
+/* Fraudlytics · station map */
 :root{--bg:#f5f5ef;--paper:#fffefa;--side:#e9eee7;--accent:#14594f;--accent-soft:#dcebe2;--muted:#5a6963;--text:#192e2b;--line:#d9e0d8;--copper:#a74e24;--shadow:none;--rail:#eff5ed}
 body.dark{--bg:#101a1a;--paper:#182524;--side:#14201f;--text:#edf2e8;--line:#304340;--muted:#afc2b8;--accent:#91dec3;--accent-soft:#244238;--copper:#ffb67c;--rail:#192e28}
 body{font-variant-numeric:tabular-nums}
 .shell{grid-template-columns:212px minmax(0,1fr)}
 .sidebar{padding:24px 14px}
 .brand{font:700 27px system-ui;letter-spacing:-1.3px;padding:0 10px 42px}
-.brand svg{width:37px}
+.brand .brand-icon{width:37px}
 .nav,.top-actions,.primary,.upload,#theme,.controls,.station,.leg{display:flex;align-items:center;gap:10px}
 .nav{color:var(--text);padding:12px}
 .nav.active,.primary{background:var(--accent);color:var(--paper)}
@@ -108,7 +108,7 @@ dialog[open]{animation:slide .2s ease-out}
 }
 @media print{.print-route{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:12px;border:1px solid #ddd;margin:12px 0}.print-route span{font-weight:600}.print-route small{font-size:11px;color:#444}}
 
-/* Trace 3: one clear action at a time */
+/* Fraudlytics 3: one clear action at a time */
 [hidden]{display:none!important}
 body:not(.ready) .view,body:not(.ready) nav,body:not(.ready) #replace-data,body:not(.ready) #clear-data,body:not(.ready) #filename{display:none}
 body.ready #start{display:none}
@@ -229,14 +229,14 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
  .episode-row b{grid-column:2;grid-row:1}
 }
 
-/* Trace 3.2: restrained, compact workspace. */
+/* Fraudlytics 3.2: restrained, compact workspace. */
 :root{--bg:#f8faf9;--paper:#fff;--side:#f4f6f5;--accent:#17644e;--accent-soft:#e5f1eb;--muted:#607068;--text:#202c27;--line:#e1e7e3;--rail:#f4f7f5;--copper:#aa4b32}
 body.dark{--bg:#141b18;--paper:#1c2521;--side:#18211d;--text:#e8eee9;--muted:#a7b6ad;--line:#35443b;--accent:#9bdec0;--accent-soft:#29443a;--rail:#222f28;--copper:#f4a88c}
 body{font-size:14px}
 .shell{grid-template-columns:192px minmax(0,1fr)}
 .sidebar{padding:20px 12px}
 .brand{font-size:24px;padding:0 10px 32px;gap:9px}
-.brand svg{width:32px;height:32px}
+.brand .brand-icon{width:32px;height:32px}
 .nav{padding:10px 12px;border-radius:7px;color:var(--muted);font-weight:500}
 .nav.active{color:var(--accent);background:var(--accent-soft);font-weight:650;box-shadow:none}
 .nav:not(.active):hover{color:var(--text);background:var(--paper)}
@@ -292,7 +292,7 @@ th,td{padding:11px 13px}
 @media(max-width:700px){.sidebar{display:block;padding:12px 14px}.brand{padding:0 0 10px}nav{display:grid;grid-template-columns:1fr 1fr}.content{padding:20px 14px}.topbar{padding:10px 14px}.stats{grid-template-columns:1fr 1fr}.stats>div:nth-child(3){border-left:0;padding-left:14px}.stats>div,.stats>div+div{padding:11px 14px}.graph-layout{grid-template-columns:minmax(0,1fr)}.panel,.graph-detail{padding:15px}.top-actions{gap:9px}}
 @media print{.assistant-panel{display:none}}
 
-/* Trace 3.3 — compact, centered investigation workspace. */
+/* Fraudlytics 3.3 — compact, centered investigation workspace. */
 :root {
   --bg:#f7f6fa;--paper:#fff;--side:#f0edf6;--rail:#f2eff8;
   --text:#211d2d;--muted:#746d81;--line:#e5e1ed;
@@ -315,7 +315,7 @@ body{font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-
   flex-direction:row;flex-wrap:wrap;gap:14px;background:transparent;border:0;overflow:visible;
 }
 .brand{display:flex;align-items:center;gap:8px;padding:0;font:750 23px/1 system-ui;letter-spacing:-1px;flex-shrink:0}
-.brand svg{height:38px;width:38px}
+.brand .brand-icon{height:38px;width:38px;flex:none;object-fit:cover;border-radius:10px;display:block}
 .sidebar nav{display:flex;flex:0 1 auto;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;white-space:normal}
 .sidebar .nav,.sidebar #advanced-nav>summary{
   display:flex;align-items:center;justify-content:center;gap:7px;
@@ -593,7 +593,7 @@ button:is(.primary,.outline,.nav,.priority-row,.distribution-item,.pagination bu
 .crypto-paths b{overflow-wrap:anywhere;font-size:13px}.crypto-paths small{grid-row:2;grid-column:2}.crypto-paths button{grid-column:3;grid-row:1/3}
 @media(max-width:520px){.crypto-overview>div{padding:9px 6px}.crypto-overview strong{font-size:22px}.crypto-overview small{font-size:10px}.crypto-paths b{font-size:11px}}
 
-/* Trace 3.5 — investigation canvas and conversational assistant. */
+/* Fraudlytics 3.5 — investigation canvas and conversational assistant. */
 .chat-title{align-items:center}
 #assistant{max-width:870px}
 #assistant .assistant-page{padding:20px 24px;border-radius:24px}
@@ -699,7 +699,7 @@ button:is(.primary,.outline,.nav,.priority-row,.distribution-item,.pagination bu
 .labeled-score{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;line-height:1.12}
 .labeled-score small{font-size:9px;color:var(--muted);font-weight:500}
 
-/* Trace + Ghost — one compact workspace, with progressive disclosure. */
+/* Fraudlytics + Ghost — one compact workspace, with progressive disclosure. */
 .nav-count:not([hidden]),#queue-preview-count:not([hidden]),#filter-count:not([hidden]){
  display:inline-grid;place-items:center;min-width:21px;height:21px;border-radius:99px;padding:0 6px;background:var(--accent-soft);color:var(--accent);font-size:11px;font-weight:750
 }
@@ -825,7 +825,7 @@ body.large-text .pill{font-size:13px}
 .crawler-paper{position:absolute;inset:0;overflow:auto;scroll-behavior:auto!important;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#c2beb7 #eeeae3;padding:18px 28px 0;background:#e9e6df}
 .crawler-document{min-height:100%;max-width:720px;margin:auto;padding:24px 25px 0;background:#fcfbf6;color:#26222e;box-shadow:0 3px 16px #2b273314;border:1px solid #ddd9ce;line-height:1.4}
 .crawler-doc-head{display:grid;gap:5px;padding-bottom:14px;margin-bottom:4px;border-bottom:2px solid #32303a}
-.crawler-doc-head>span{font:750 10px system-ui;letter-spacing:3px;color:#625386}.crawler-doc-head>b{font:700 22px Georgia,serif;color:#2c2737}.crawler-doc-head>small{font-size:11px;color:#736c7d;overflow-wrap:anywhere}
+.crawler-doc-head>span{font:750 10px system-ui;letter-spacing:1.2px;color:#625386}.crawler-doc-head>b{font:700 22px Georgia,serif;color:#2c2737}.crawler-doc-head>small{font-size:11px;color:#736c7d;overflow-wrap:anywhere}
 .crawler-line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;align-items:center;padding:10px 0;border-bottom:1px solid #e6e0d7;font:13px/1.45 Georgia,serif;color:#302a37;overflow-wrap:anywhere;transition:background .25s}
 .crawler-line-meta{font:10px/1.3 system-ui,sans-serif;color:#78717c;grid-column:1/-1;display:flex;gap:10px;flex-wrap:wrap}
 .crawler-line mark{background:transparent;color:inherit;font-weight:700;padding:3px 4px;border-radius:4px;white-space:nowrap;line-height:1.3;justify-self:end;outline:1px solid transparent}
@@ -888,7 +888,7 @@ body.large-text .pill{font-size:13px}
 
 .crawler-line.found{background:#fae9ed65}
 
-/* Trace 4: document → transaction web → conversation. */
+/* Fraudlytics 4: document → transaction web → conversation. */
 #crawler .crawler-document{animation:spider-unfold .42s cubic-bezier(.2,.7,.2,1) both;transform-origin:top center}
 @keyframes spider-unfold{from{opacity:.3;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
 #crawler-paper{transition:opacity .65s ease,filter .65s ease}
@@ -913,7 +913,7 @@ body.large-text .pill{font-size:13px}
 #spider-chat-nodes .spider-node{pointer-events:auto;cursor:pointer;font-weight:650}
 .spider-chat-actions{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
 
-/* Trace 4.1: one continuous handoff, then silk becomes actual answer words. */
+/* Fraudlytics 4.1: one continuous handoff, then silk becomes actual answer words. */
 #crawler.crawler-handoff{pointer-events:none;animation:weave-depart .36s cubic-bezier(.4,0,.25,1) both}
 #crawler.crawler-handoff::backdrop{animation:weave-backdrop .36s ease both}
 @keyframes weave-depart{to{opacity:0;transform:translateY(16px) scale(.96)}}

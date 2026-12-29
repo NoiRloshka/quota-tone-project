@@ -2,6 +2,8 @@
 /transactions.csv
 /Trace.html
 /Trace-demo.html
+/Fraudlytics.html
+/Fraudlytics-demo.html
 # Local draft for the contest submission (team information, screenshots).
 /JURY_DRAFT.md
 /output/
@@ -18,3 +20,6 @@ __pycache__/
 
 # Reproducible synthetic datasets are generated automatically at launch.
 /examples/spider/*.csv
+
+# Local copies of Library attachments may contain private input.
+/library-read-*/
