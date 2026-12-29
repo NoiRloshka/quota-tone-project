@@ -1,4 +1,4 @@
-let data=null,page=0,selectedChain=null,markedAccounts=new Set();const $=s=>document.querySelector(s);const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const plainReason=s=>String(s).replace('Isolation Forest, процентиль необычности','Необычность среди операций, процентиль');const money=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(n)+' ₸';
+let data=null,page=0,selectedChain=null,markedAccounts=new Set(),transactionReviews=new Map();const $=s=>document.querySelector(s);const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const plainReason=s=>String(s).replace(/Isolation Forest, процентиль необычности (\d+(?:\.\d+)?)/g,'Необычность среди операций: $1 из 100');const money=n=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2}).format(n)+' ₸';
 function navigate(id,fromGuide=false){
  if(!data&&id!=='overview')return
  if(!fromGuide)closeGuide()
@@ -6,10 +6,11 @@ function navigate(id,fromGuide=false){
  document.querySelectorAll('.view,.nav').forEach(x=>{x.classList.remove('active');x.removeAttribute('aria-current')})
  $('#'+id).classList.add('active')
  const nav=document.querySelector(`.nav[data-view="${id}"]`);nav.classList.add('active');nav.setAttribute('aria-current','page')
- $('#breadcrumb').textContent={overview:'Главная',routes:'Расследования',transactions:'Риски',network:'Карта связей',assistant:'ИИ-ассистент',crypto:'Криптосвязи',quality:'Качество модели',method:'Методика'}[id]
+ $('#breadcrumb').textContent={overview:'Главная',routes:'Расследования',transactions:'Риски',network:'Карта связей',assistant:'ИИ-ассистент',queue:'На проверке',settings:'Настройки',crypto:'Криптосвязи',quality:'Качество модели',method:'Методика'}[id]
  $('#advanced-nav').open=false
  if(data&&id==='routes'){renderCase();showRoute(activeCase)}
  if(data&&id==='network'){drawGraph()}
+ if(data&&id==='queue'){renderQueue()}
  if(data&&id==='assistant'){
   $('#assistant-account').value=$('#account').value
   if(!assistantTarget)$('#assistant-context').textContent='Счёт '+$('#account').value
@@ -33,22 +34,54 @@ document.addEventListener('click',e=>{
 
 function displayDate(value){const [date,time='']=String(value).split(' ');return date.split('-').reverse().join('.')+' '+time.slice(0,5)}
 const channelName=value=>({mobile:'Мобильный банк',atm:'Банкомат',card:'Карта',web:'Веб-банк'}[value]||value)
+const reviewLabels={new:'Не просмотрено',pending:'На проверке',clarify:'Требует уточнения',explained:'Объяснено'}
+const txReview=id=>transactionReviews.get(id)||{status:'new',note:''}
+const filterIds=['tx-channel','tx-city','tx-hour','tx-min','tx-review-filter']
+function resetTableFilters(){
+ $('#search').value='';$('#filter').value='all';$('#tx-sort').value='risk'
+ for(const id of filterIds)$('#'+id).value=id==='tx-min'?'0':''
+ page=0
+}
+function prepareTableFilters(){
+ const options=(values,title,label=x=>x)=>'<option value="">'+title+'</option>'+[...new Set(values)].sort((a,b)=>a.localeCompare(b,'ru')).map(x=>`<option value="${esc(x)}">${esc(label(x))}</option>`).join('')
+ $('#tx-channel').innerHTML=options(data.rows.map(r=>r.channel),'Все каналы',channelName)
+ $('#tx-city').innerHTML=options(data.rows.map(r=>r.city),'Все города')
+ $('#tx-hour').innerHTML=options(Array.from({length:24},(_,i)=>String(i).padStart(2,'0')),'Любое время',x=>x+':00–'+x+':59')
+}
+function filteredTransactions(rows,filters,reviews=transactionReviews){
+ const {term='',risk='all',channel='',city='',hour='',min=0,status='',sort='risk'}=filters
+ const q=term.trim().toLowerCase()
+ const exactTx=rows.find(r=>r.transaction_id.toLowerCase()===q)
+ const exactAccount=rows.some(r=>r.sender_account.toLowerCase()===q||r.receiver_account.toLowerCase()===q)
+ const matches=r=>!q||(exactTx?r.transaction_id===exactTx.transaction_id:exactAccount?r.sender_account.toLowerCase()===q||r.receiver_account.toLowerCase()===q:[r.transaction_id,r.sender_account,r.receiver_account,r.timestamp,displayDate(r.timestamp),String(r.amount),money(r.amount),r.city,channelName(r.channel)].some(x=>x.toLowerCase().includes(q)))
+ const compare={risk:(a,b)=>b.risk_score-a.risk_score,recent:(a,b)=>b.timestamp.localeCompare(a.timestamp),amount:(a,b)=>b.amount-a.amount,unusual:(a,b)=>b.ml_percentile-a.ml_percentile}
+ return rows.filter(r=>matches(r)&&(!risk||risk==='all'||(risk==='high'?r.risk_score>=70:risk==='medium'?r.risk_score>=40&&r.risk_score<70:r.risk_score<40))&&(!channel||r.channel===channel)&&(!city||r.city===city)&&(!hour||r.timestamp.slice(11,13)===hour)&&r.amount>=min&&(!status||(reviews.get(r.transaction_id)?.status||'new')===status)).sort((a,b)=>(compare[sort]||compare.risk)(a,b)||b.risk_score-a.risk_score||a.transaction_id.localeCompare(b.transaction_id))
+}
 function renderRows(){
  if(!data)return
- const term=$('#search').value.trim().toLowerCase(),f=$('#filter').value
+ const f=$('#filter').value
  document.querySelectorAll('[data-risk-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.riskFilter===f)))
- const exactAccount=Object.keys(data.accounts).find(x=>x.toLowerCase()===term),exactTx=data.rows.find(r=>r.transaction_id.toLowerCase()===term)
- const matches=r=>!term||(exactTx?r.transaction_id===exactTx.transaction_id:exactAccount?r.sender_account===exactAccount||r.receiver_account===exactAccount:[r.transaction_id,r.sender_account,r.receiver_account,r.timestamp,displayDate(r.timestamp),String(r.amount),money(r.amount)].some(x=>x.toLowerCase().includes(term)))
- const rows=data.rows.filter(r=>matches(r)&&(f==='all'||(f==='high'?r.risk_score>=70:f==='medium'?r.risk_score>=40&&r.risk_score<70:r.risk_score<40))).sort((a,b)=>b.risk_score-a.risk_score)
+ const filters={term:$('#search').value,risk:f,channel:$('#tx-channel').value,city:$('#tx-city').value,hour:$('#tx-hour').value,min:Number($('#tx-min').value)||0,status:$('#tx-review-filter').value,sort:$('#tx-sort').value}
+ const rows=filteredTransactions(data.rows,filters)
+ const n=[filters.channel,filters.city,filters.hour,filters.min,filters.status].filter(Boolean).length
+ $('#filter-count').textContent=n;$('#filter-count').hidden=!n
+ $('#transaction-table').classList.toggle('show-raw',Boolean($('#tx-full').checked))
  const pages=Math.max(1,Math.ceil(rows.length/25));page=Math.min(page,pages-1)
  $('#count').textContent='Найдено: '+rows.length+' из '+data.rows.length
- $('#table-empty').style.display=rows.length?'none':'block';$('#table-empty').textContent='Ничего не найдено. Попробуйте другой номер или сбросьте фильтр.'
- $('#rows').innerHTML=rows.slice(page*25,page*25+25).map(r=>`<tr data-id="${esc(r.transaction_id)}" tabindex="0" aria-label="Открыть операцию ${esc(r.transaction_id)}"><td><b>${esc(r.transaction_id)}</b></td><td><span class="transfer-from">${esc(r.sender_account)}</span> <span class="transfer-arrow" aria-label="на счёт">→</span> <span class="transfer-to">${esc(r.receiver_account)}</span></td><td>${esc(displayDate(r.timestamp))}</td><td>${money(r.amount)}</td><td><span class="pill risk-${r.risk_score>=70?'high':r.risk_score>=40?'medium':'low'}">${r.risk_score}/100 · ${esc(r.risk_level)}</span></td><td>${esc(plainReason(r.reasons[0]))}</td></tr>`).join('')
+ $('#table-empty').style.display=rows.length?'none':'block';$('#table-empty').textContent='Ничего не найдено. Попробуйте другой номер или сбросьте фильтры.'
+ $('#rows').innerHTML=rows.slice(page*25,page*25+25).map(r=>{
+ const review=txReview(r.transaction_id)
+ return `<tr data-id="${esc(r.transaction_id)}" tabindex="0" aria-label="Открыть операцию ${esc(r.transaction_id)}"><td><b>${esc(r.transaction_id)}</b>${review.status!=='new'||review.note?`<small class="row-review">${reviewLabels[review.status]}</small>`:''}</td><td><span class="transfer-from">${esc(r.sender_account)}</span> <span class="transfer-arrow" aria-label="на счёт">→</span> <span class="transfer-to">${esc(r.receiver_account)}</span></td><td>${esc(displayDate(r.timestamp))}</td><td>${money(r.amount)}</td><td><span class="pill risk-${r.risk_score>=70?'high':r.risk_score>=40?'medium':'low'}">${r.risk_score}/100 · ${esc(r.risk_level)}</span>${filters.sort==='unusual'?`<small class="row-review">Необычность: ${r.ml_percentile}/100</small>`:''}</td><td>${esc(plainReason(r.reasons[0]))}</td><td class="raw-fields">${esc(channelName(r.channel))} · ${esc(r.city)}<br>Счёту ${r.sender_account_age_days} дн.</td></tr>`
+ }).join('')
  $('#rows').querySelectorAll('tr').forEach(row=>{row.onclick=()=>inspect(row.dataset.id);row.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();row.click()}}})
  $('#pagination').innerHTML=`<button id="prev" aria-label="Предыдущая страница" ${page===0?'disabled':''}>←</button><span>Страница ${page+1} из ${pages}</span><button id="next" aria-label="Следующая страница" ${page>=pages-1?'disabled':''}>→</button>`
  $('#prev').onclick=()=>{page--;renderRows()};$('#next').onclick=()=>{page++;renderRows()}
 }
-$('#search').oninput=$('#filter').onchange=()=>{page=0;renderRows()};$('#download').onclick=()=>{if(!data){alert('Сначала загрузите данные.');return}let csv='transaction_id,risk_score\n'+data.rows.map(r=>`${'"'+r.transaction_id.replace(/"/g,'""')+'"'},${r.risk_score}`).join('\n')+'\n';const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='results.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+$('#search').oninput=$('#filter').onchange=()=>{page=0;renderRows()}
+for(const id of [...filterIds,'tx-sort','tx-full'])$('#'+id).onchange=()=>{page=0;renderRows()}
+$('#reset-filters').onclick=()=>{resetTableFilters();renderRows()}
+$('#recent-risk').onclick=()=>{resetTableFilters();$('#filter').value='high';$('#tx-sort').value='recent';renderRows();navigate('transactions')}
+$('#download').onclick=()=>{if(!data){alert('Сначала загрузите данные.');return}let csv='transaction_id,risk_score\n'+data.rows.map(r=>`${'"'+r.transaction_id.replace(/"/g,'""')+'"'},${r.risk_score}`).join('\n')+'\n';const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='results.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
 $('#account').onchange=()=>openAccount($('#account').value);$('#depth').onchange=drawGraph;
 let selectedGroup=null
 function investigationAt(index){
@@ -227,14 +260,14 @@ function chatReady(){return !offlineSnapshot&&['ollama','remote'].includes(assis
 function paintAssistantStatus(){
  const s=assistantStatus
  const label=offlineSnapshot?'ИИ доступен в серверной версии':s.provider==='remote'?(s.ready?'Trace AI · '+s.model+' · удалённо':'Trace AI не подключён'):s.provider==='openai'?(s.ready?'OpenAI · облачный режим':'OpenAI не настроен'):s.ready?'Ollama · '+s.model:s.reason==='model_missing'?'Модель '+s.model+' не загружена':'Ollama не подключён'
- $('#assistant-status').textContent=label
- $('#assistant-status').classList.toggle('connected',s.ready)
+ $('#assistant-status').textContent=chatReady()?label:'Без модели · ответы по правилам'
+ $('#assistant-status').classList.toggle('connected',chatReady())
  $('#ai-summary').disabled=!s.ready||assistantBusy||offlineSnapshot||s.provider==='remote'
  $('#assistant-help').hidden=s.ready||offlineSnapshot||['openai','remote'].includes(s.provider)
  $('#refresh-ai').hidden=offlineSnapshot
- $('#chat-send').disabled=!chatReady()||chatBusy||assistantBusy
+ $('#chat-send').disabled=!data||chatBusy||assistantBusy
  $('#chat-new').disabled=chatBusy
- $('#chat-hint').textContent=offlineSnapshot?'Для чата запустите сервер Trace.':!['ollama','remote'].includes(s.provider)?'Свободный чат работает с Ollama или Trace AI.':!s.ready?(s.provider==='remote'?'Проверьте Tailscale, ключ и сервер Trace AI.':'Подключите Ollama, чтобы задавать вопросы.'):!s.chat_supported?'Перезапустите сервер Trace, чтобы включить новый чат.':chatBusy?'Модель готовит ответ…':s.provider==='remote'?'Удалённо: вопрос и выборка фактов отправятся на Mac участника. Ответ — черновик.':'Локально на вашем компьютере. Ответ — черновик, не решение.'
+ $('#chat-hint').textContent=chatBusy?'Модель готовит ответ…':chatReady()?(s.provider==='remote'?'Удалённо: вопрос и выборка фактов отправятся на Mac участника. Ответ — черновик.':'Локально на вашем компьютере. Ответ — черновик, не решение.'):'Доступны локальные сводки и подсказки без ИИ. Для свободного диалога '+(offlineSnapshot?'запустите Trace с Ollama.':s.provider==='remote'?'подключите Trace AI.':'подключите Ollama.')
 }
 async function refreshAssistantStatus(){
  if(offlineSnapshot)return
@@ -320,7 +353,7 @@ function renderChat(){
  const log=$('#chat-log')
  if(!chatMessages.length){
   log.innerHTML='<div class="chat-empty"><span class="chat-avatar">✦</span><h2>Что хотите выяснить?</h2><p>Спросите о риске, причинах и переводах. Добавьте другие операции или счета через @, чтобы сравнить их.</p></div>'
- }else log.innerHTML=chatMessages.map(m=>m.role==='user'?`<div class="chat-turn user-turn"><div class="chat-user"><div class="chat-text">${esc(m.text)}</div>${m.refs?.length?`<div class="chat-turn-refs">${m.refs.map(x=>`<button type="button" class="chat-citation" ${x.kind==='transaction'?'data-tx':'data-acc'}="${esc(x.id)}">${esc(x.id)}</button>`).join('')}</div>`:''}<small>${esc(m.context||'')}</small></div></div>`:`<div class="chat-turn model-turn"><span class="chat-avatar">✦</span><div class="chat-model"><small>${m.error?'Не удалось получить ответ':'ИИ · '+esc(m.model||'Ollama')+' · черновик'}</small><div class="chat-text">${m.error?esc(m.text):chatAnswerHTML(m.text,m.refs)}</div>${m.truncated?'<small>Ответ достиг лимита длины. Можно задать уточняющий вопрос.</small>':''}</div></div>`).join('')
+ }else log.innerHTML=chatMessages.map(m=>m.role==='user'?`<div class="chat-turn user-turn"><div class="chat-user"><div class="chat-text">${esc(m.text)}</div>${m.refs?.length?`<div class="chat-turn-refs">${m.refs.map(x=>`<button type="button" class="chat-citation" ${x.kind==='transaction'?'data-tx':'data-acc'}="${esc(x.id)}">${esc(x.id)}</button>`).join('')}</div>`:''}<small>${esc(m.context||'')}</small></div></div>`:`<div class="chat-turn model-turn"><span class="chat-avatar">✦</span><div class="chat-model"><small>${m.error?'Не удалось получить ответ':m.local?'Локальная сводка · без ИИ':'ИИ · '+esc(m.model||'Ollama')+' · черновик'}</small><div class="chat-text">${m.error?esc(m.text):chatAnswerHTML(m.text,m.refs)}</div>${m.truncated?'<small>Ответ достиг лимита длины. Можно задать уточняющий вопрос.</small>':''}</div></div>`).join('')
  if(chatBusy)log.insertAdjacentHTML('beforeend','<div class="chat-turn model-turn"><span class="chat-avatar">✦</span><div class="ai-loading"><span class="loading-dot"></span>Готовлю ответ…</div></div>')
  $('#chat-starters').hidden=chatMessages.length>0
  log.scrollTop=log.scrollHeight
@@ -331,8 +364,26 @@ function resetChat(clearServer=false){
  if(clearServer&&data?.session&&!offlineSnapshot)post('/chat-clear',{session:data.session,thread:previous}).catch(()=>{})
  renderAttachments();renderChat();paintAssistantStatus()
 }
+function localChatAnswer(question,refs,contextRows){
+ const rows=new Map()
+ if(refs.length){
+  for(const ref of refs){
+   const candidates=ref.kind==='transaction'?[lookup.get(ref.id)]:data.rows.filter(r=>r.sender_account===ref.id||r.receiver_account===ref.id).sort((a,b)=>b.risk_score-a.risk_score).slice(0,2)
+   for(const r of candidates)if(r)rows.set(r.transaction_id,r)
+  }
+ }else for(const r of contextRows)if(r)rows.set(r.transaction_id,r)
+ const top=[...rows.values()].sort((a,b)=>b.risk_score-a.risk_score).slice(0,4)
+ const aliases=Object.fromEntries(top.map((r,i)=>['E'+(i+1),{kind:'transaction',id:r.transaction_id}]))
+ const list=top.map((r,i)=>'E'+(i+1)+' · '+money(r.amount)+' · риск '+r.risk_score+'/100. '+plainReason(r.reasons[0])).join('\n')
+ let text
+ if(/законн|ошиб|ложн|огранич/i.test(question))text='Оценка может быть ложной тревогой: возврат долга, законная крупная покупка или массовая выплата иногда имеют похожие признаки. По CSV нельзя определить назначение или виновность. '+(list?'\n\nПроверьте исходные операции:\n'+list:'')
+ else if(/провер|дальше|нача|перв|рекоменд/i.test(question))text=top.length?'Начните с операций, имеющих наибольший балл в выбранных данных:\n'+top.map((r,i)=>'E'+(i+1)+' · '+nextReviewStep(r,[])).join('\n')+'\n\nОценка — приоритет, не доказательство.':'Нет операций в выбранном контексте.'
+ else if(/объясн|почему|риск|сч[её]т|операци|сравн|сводк/i.test(question))text=list?'Факты из выбранных данных (до четырёх операций):\n'+list+'\n\nБаллы рассчитаны системой анализа и не являются вероятностью нарушения.':'Нет операций в выбранном контексте.'
+ else return {text:'Без языковой модели доступны только сводка риска, порядок проверки и возможные ограничения. Выберите подсказку или спросите, почему операция получила такой риск.',refs:{},local:true}
+ return {text,refs:aliases,local:true}
+}
 async function sendChat(question){
- if(!chatReady()||chatBusy||assistantBusy||!data)return
+ if(chatBusy||assistantBusy||!data)return
  const typed=typedRefs(question)
  const refs=[...chatRefs]
  for(const r of typed)if(!refs.some(x=>x.kind===r.kind&&x.id===r.id))refs.push(r)
@@ -341,12 +392,16 @@ async function sendChat(question){
  if(!question&&refs.length)question='Объясни добавленные данные и причины риска.'
  if(!question)return
  if(question.length>1200){$('#chat-hint').textContent='Вопрос должен быть не длиннее 1200 символов.';return}
- if(assistantStatus.provider==='remote'&&!confirm('Отправить вопрос, до 10 операций с псевдонимами, суммы, признаки и два предыдущих обмена сообщениями на Trace AI ('+(assistantStatus.host||'Mac участника')+')? Не вводите личные данные. Исходный CSV и карта ID не передаются.'))return
+ if(chatReady()&&assistantStatus.provider==='remote'&&!confirm('Отправить вопрос, до 10 операций с псевдонимами, суммы, признаки и два предыдущих обмена сообщениями на Trace AI ('+(assistantStatus.host||'Mac участника')+')? Не вводите личные данные. Исходный CSV и карта ID не передаются.'))return
  const snapshot=data,thread=chatThread
  chatRefs=refs
  const context=$('#assistant-context').textContent||'Выбранный счёт'
  const payload={session:data.session,thread,question,mentions:refs,account:$('#account').value,provider:assistantStatus.provider,consent:true,...(assistantTarget||{})}
  chatMessages.push({role:'user',text:question,refs:[...refs],context});chatMessages=chatMessages.slice(-24)
+ if(!chatReady()){
+  chatMessages.push({role:'assistant',...localChatAnswer(question,refs,assistantRows().rows)})
+  $('#chat-input').value='';$('#mention-picker').hidden=true;mentionFromText=false;renderAttachments();renderChat();paintAssistantStatus();return
+ }
  chatBusy=true;$('#chat-input').value='';$('#mention-picker').hidden=true;mentionFromText=false;renderAttachments();renderChat();paintAssistantStatus()
  try{
   const result=await post('/chat',payload)
@@ -582,7 +637,7 @@ function renderCommunities(){
  }
 }
 
-$('#mark-account').onclick=()=>{if(!data||!$('#account').value)return;const id=$('#account').value;if(markedAccounts.has(id))markedAccounts.delete(id);else markedAccounts.add(id);drawGraph();$('#mark-account').textContent=markedAccounts.has(id)?'✓ Отмечено для проверки':'Отметить для проверки'};
+$('#mark-account').onclick=()=>{if(!data||!$('#account').value)return;const id=$('#account').value;if(markedAccounts.has(id))markedAccounts.delete(id);else markedAccounts.add(id);drawGraph();updateQueueCount()};
 
 const paths={
  overview:'M3 3H10V10H3ZM14 3H21V10H14ZM3 14H10V21H3ZM14 14H21V21H14Z',
@@ -591,6 +646,7 @@ const paths={
  network:'M9 5a3 3 0 1 1 0 .1M2 18a3 3 0 1 1 0 .1M16 18a3 3 0 1 1 0 .1M10 8L6 15M14 8L18 15M8 18H16',
  crypto:'M20 9V6H4V20H20V16M4 6L16 2V6M21 10H14V15H21Z',
  quality:'M3 3V21H22M8 16V12M13 16V5M18 16V9',assistant:'M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5Z',
+ queue:'M5 3H19V21H5ZM8 8L10 10L14 6M8 15H16',settings:'M3 6H21M3 12H21M3 18H21M8 3V9M16 9V15M11 15V21',
  method:'M2 5Q7 3 12 6Q17 3 22 5V20Q17 18 12 21Q7 18 2 20ZM12 6V21',
  moon:'M21 14A9 9 0 1 1 10 3A8 8 0 0 0 21 14Z',
  sun:'M7 12a5 5 0 1 1 0 .1M12 1V3M12 21V23M1 12H3M21 12H23M4 4L6 6M18 18L20 20M4 20L6 18M18 6L20 4',
@@ -601,7 +657,6 @@ function icon(key){
  return `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" aria-hidden="true"><path d="${paths[key]}"/></svg>`
 }
 document.querySelectorAll('.nav').forEach(el=>{
- el.querySelector('span')?.remove()
  el.insertAdjacentHTML('afterbegin',icon(el.dataset.view))
 })
 $('#up').innerHTML=icon('up')
@@ -616,6 +671,14 @@ $('#theme').onclick=()=>{
  theme(!document.body.classList.contains('dark'))
  try{localStorage.setItem('trace-theme',document.body.classList.contains('dark')?'dark':'light')}catch{}
 }
+function setTextSize(large){
+ document.body.classList.toggle('large-text',large)
+ $('#large-text').checked=large
+}
+let largeText=false
+try{largeText=localStorage.getItem('trace-large-text')==='true'}catch{}
+setTextSize(largeText)
+$('#large-text').onchange=()=>{setTextSize($('#large-text').checked);try{localStorage.setItem('trace-large-text',String($('#large-text').checked))}catch{}}
 let timer=null,requestId=0,lookup=new Map()
 function stopReplay(){
  clearInterval(timer)
@@ -634,26 +697,82 @@ function openAccount(id,route=null){
 function renderMarks(){
  $('#marked').innerHTML=Array.from(markedAccounts,id=>`<button class="outline" data-acc="${esc(id)}">✓ ${esc(id)}</button>`).join('')
 }
+function queueEntries(){
+ if(!data)return []
+ const accounts=[...markedAccounts].filter(id=>Object.hasOwn(data.accounts,id)).map(id=>({kind:'account',id,title:id,status:'На проверке',note:'',score:data.accounts[id].risk_score}))
+ const txs=[...transactionReviews].filter(([id])=>lookup.has(id)).map(([id,state])=>({kind:'transaction',id,title:id,status:reviewLabels[state.status],note:state.note,score:lookup.get(id).risk_score}))
+ const cases=[...caseNotes].filter(([i,state])=>investigationAt(i)&&(state.status!=='Новое'||state.note.trim())).map(([i,state])=>({kind:'case',id:i,title:investigationAt(i).title,status:state.status,note:state.note,score:investigationAt(i).score}))
+ return [...accounts,...txs,...cases]
+}
+function updateQueueCount(){
+ const count=queueEntries().filter(e=>!['Объяснено','Завершено'].includes(e.status)).length
+ for(const id of ['queue-count','queue-preview-count']){$('#'+id).textContent=count;$('#'+id).hidden=!count}
+}
+let queueLimit=50
+function renderQueue(){
+ if(!data)return
+ const entries=queueEntries()
+ const active=entries.filter(e=>!['Объяснено','Завершено'].includes(e.status)),done=entries.filter(e=>['Объяснено','Завершено'].includes(e.status))
+ $('#queue-summary').innerHTML=`<div><b>${active.length}</b><small>Открыто</small></div><div><b>${done.length}</b><small>Объяснено / завершено</small></div>`
+ const label={account:'Счёт',transaction:'Операция',case:'Расследование'},attr={account:'data-acc',transaction:'data-tx',case:'data-route'}
+ const item=e=>`<button class="queue-row" ${attr[e.kind]}="${esc(e.id)}"><span class="score-ring labeled-score ${e.score>=70?'high':e.score>=40?'medium':'low'}"><span>${e.score}</span><small>риск</small></span><span><small>${label[e.kind]} · ${esc(e.status)}</small><b>${esc(e.title)}</b>${e.note?`<small class="queue-note">${esc(e.note)}</small>`:''}</span><span class="row-arrow" aria-hidden="true">›</span></button>`
+ const section=(name,rows)=>rows.length?`<div class="panel queue-group"><h2>${name}</h2>${rows.slice(0,queueLimit).map(item).join('')}${rows.length>queueLimit?`<button class="text-link" id="queue-more-${name==='Открыто'?'active':'done'}">Показать ещё</button>`:''}</div>`:''
+ $('#queue-items').innerHTML=entries.length?section('Открыто',active)+section('Завершено',done):'<div class="panel queue-empty"><h2>Пока ничего не отмечено</h2><p>Откройте операцию или счёт и отметьте его для проверки.</p><button class="primary" data-go="transactions">Перейти к операциям</button></div>'
+ for(const suffix of ['active','done']){const button=$('#queue-more-'+suffix);if(button)button.onclick=()=>{queueLimit+=50;renderQueue()}}
+ $('#queue-export').disabled=!entries.length
+ updateQueueCount()
+}
+$('#queue-export').onclick=()=>{
+ const entries=queueEntries()
+ if(!entries.length)return
+ save('trace-review.csv','\ufeffтип,идентификатор,название,статус,заметка,балл_риска\n'+entries.map(e=>[e.kind,e.kind==='case'?Number(e.id)+1:e.id,e.title,e.status,e.note,e.score].map(csvCell).join(',')).join('\n')+'\n')
+}
+function nextReviewStep(r,investigations){
+ if(investigations.some(x=>x.c.title==='Возврат по кругу'))return 'Уточните основание возврата денег исходному отправителю.'
+ if(investigations.some(x=>x.c.kind==='reunion'||!x.c.kind))return 'Проверьте назначение каждого перевода и связи между посредниками.'
+ const kind=r.signals[0]?.kind
+ if(kind==='repeat')return 'Сопоставьте повторные переводы за период и проверьте, почему сумма разделена.'
+ if(kind==='sources')return 'Уточните источники поступлений и назначение последующего перевода.'
+ if(kind==='burst')return 'Проверьте назначение серии платежей: это могут быть обычные массовые выплаты.'
+ if(kind==='age')return 'Уточните, соответствует ли сумма операции назначению нового счёта.'
+ if(kind==='size'||kind==='model')return 'Сравните сумму и обстоятельства операции с предыдущими переводами.'
+ return 'Если нужна дополнительная проверка, уточните назначение перевода и связь между участниками.'
+}
 function inspect(id){
  closeGuide();stopReplay()
  const r=lookup.get(id),dlg=$('#detail');if(!r)return
+ const state=txReview(id)
  const routes=[...data.routes,...data.episodes].map((c,i)=>({c,i})).filter(({c})=>c.transactions.includes(id)).sort((a,b)=>Number(!!b.c.kind)-Number(!!a.c.kind))
- dlg.innerHTML=`<button class="outline close" aria-label="Закрыть карточку">Закрыть</button><small class="detail-kicker">Номер операции</small><div class="account-id-heading detail-id"><h2>${esc(id)}</h2><button class="text-link" data-copy="${esc(id)}">Копировать</button></div>
+ dlg.innerHTML=`<button class="outline close" aria-label="Закрыть карточку" title="Закрыть карточку">×</button><small class="detail-kicker">Номер операции</small><div class="account-id-heading detail-id"><h2>${esc(id)}</h2><button class="text-link" data-copy="${esc(id)}">Копировать</button></div>
  <p>${esc(displayDate(r.timestamp))} · ${esc(channelName(r.channel))} · ${esc(r.city)}</p>
  <h1>${money(r.amount)}</h1>
  <div class="transfer-account-cards"><button class="outline" data-acc="${esc(r.sender_account)}"><small>Отправитель</small><b>${esc(r.sender_account)}</b></button><span aria-label="перевод на счёт">→</span><button class="outline" data-acc="${esc(r.receiver_account)}"><small>Получатель</small><b>${esc(r.receiver_account)}</b></button></div>
  <div class="risk-card"><span class="pill risk-${r.risk_score>=70?'high':r.risk_score>=40?'medium':'low'}">${r.risk_level} риск</span><strong>${r.risk_score}<small> / 100</small></strong><meter min="0" max="100" low="40" high="69" optimum="0" value="${r.risk_score}"></meter></div>
  <h2>Почему стоит обратить внимание</h2>
- <ul class="reason-list">${r.reasons.map(x=>`<li>${esc(x.replace('Isolation Forest, процентиль необычности','Необычность среди операций, процентиль'))}</li>`).join('')}</ul>
- <p>Проверьте назначение перевода и связь между участниками. Оценка не доказывает нарушение.</p>
+ <ul class="reason-list">${r.reasons.map(x=>`<li>${esc(plainReason(x))}</li>`).join('')}</ul>
+ <p class="review-next"><b>Что проверить:</b> ${esc(nextReviewStep(r,routes))}</p><p class="hint">Оценка не доказывает нарушение.</p>
  ${routes.length?`<button class="primary" data-route="${routes[0].i}">${routes[0].c.kind?'Посмотреть связанные операции':'Посмотреть маршрут'} →</button>`:`<button class="primary" data-acc="${esc(r.sender_account)}">Посмотреть связи →</button>`}
  <button class="outline ai-entry" data-ai-tx="${esc(id)}">Спросить ИИ</button>
+ <details class="review-editor" ${state.status!=='new'||state.note?'open':''}><summary>Заметка аналитика</summary>
+ <label>Статус<select id="tx-review-status">${Object.entries(reviewLabels).map(([key,label])=>`<option value="${key}" ${state.status===key?'selected':''}>${label}</option>`).join('')}</select></label>
+ <label>Заметка<textarea id="tx-review-note" rows="3" maxlength="2000" placeholder="Что нужно уточнить?">${esc(state.note)}</textarea></label>
+ <div class="review-actions"><button id="tx-review-save" class="primary" type="button">Сохранить</button><span id="tx-review-feedback" role="status"></span></div><small>Заметка не влияет на риск и доступна только в текущем окне.</small></details>
  <details class="technical"><summary>Как рассчитаны баллы</summary>
  ${r.signals.map(x=>`<div class="part"><span>${esc(x.reason)}${(x.evidence||[]).length?`<small class="evidence">${x.evidence.map(id=>`<button class="text-link" data-tx="${esc(id)}">${esc(id)}</button>`).join(' ')}</small>`:''}</span><b>+${x.points}</b></div>`).join('')||'Нет выраженных сигналов'}
  <p>Сумма баллов ограничена 100. Необычность относительно других операций: ${r.ml_percentile} из 100 (не вероятность нарушения). Предыдущих операций отправителя: ${r.history_count}.${r.history_count<3?' Истории недостаточно для надёжного сравнения привычных сумм.':''}</p></details>
  ${routes.slice(1).map(({c,i})=>`<button class="text-link" data-route="${i}">${esc(c.title)} · ${c.transactions.length} перев. →</button>`).join('')}`
  dlg.querySelector('.close').onclick=()=>dlg.close()
+ $('#tx-review-save').onclick=()=>{
+  if(lookup.get(id)!==r)return
+  const status=$('#tx-review-status').value,note=$('#tx-review-note').value.trim().slice(0,2000)
+  if(!Object.hasOwn(reviewLabels,status))return
+  if(status==='new'&&!note)transactionReviews.delete(id)
+  else transactionReviews.set(id,{status,note})
+  $('#tx-review-feedback').textContent='Сохранено'
+  renderRows();updateQueueCount();renderQueue()
+ }
  if(!dlg.open)dlg.showModal()
+ dlg.scrollTop=0
 }
 function showRoute(index){
  stopReplay()
@@ -706,7 +825,7 @@ document.addEventListener('click',e=>{
   else window.prompt('Скопируйте номер:',d.copy)
   return
  }
- if(d.filterAccount){$('#search').value=d.filterAccount;$('#filter').value='all';page=0;renderRows();navigate('transactions');return}
+ if(d.filterAccount){resetTableFilters();$('#search').value=d.filterAccount;$('#filter').value='all';page=0;renderRows();navigate('transactions');return}
  if(d.mentionKind){addMention(d.mentionKind,d.mentionId);return}
  if(d.removeRef!==undefined){chatRefs.splice(+d.removeRef,1);renderAttachments();return}
  if(d.question){$('#chat-input').value=d.question;$('#chat-input').focus();return}
@@ -717,7 +836,7 @@ document.addEventListener('click',e=>{
  if(d.aiCase!==undefined){const c=investigationAt(+d.aiCase);if(c){selectedChain=c;selectedGroup=null;$('#account').value=c.center||c.accounts[1];setAssistantTarget({scope:'investigation',index:+d.aiCase});navigate('assistant');$('#chat-input').value='Объясни это расследование и что нужно проверить.';$('#chat-input').focus()}}
  if(d.group!==undefined&&data){openCommunity(+d.group)}
  if(d.riskFilter){$('#filter').value=d.riskFilter;page=0;renderRows()}
- if(d.go)navigate(d.go);if(d.risk){$('#search').value='';$('#filter').value=d.risk;page=0;renderRows();navigate('transactions')}
+ if(d.go)navigate(d.go);if(d.risk){resetTableFilters();$('#filter').value=d.risk;page=0;renderRows();navigate('transactions')}
 })
 $('#assistant-account').onchange=()=>{
  if(!data)return
@@ -734,7 +853,7 @@ $('#account-search-form').onsubmit=e=>{
  const tx=data.rows.find(r=>r.transaction_id.toLowerCase()===term)
  if(account){openAccount(account);return}
  if(tx){inspect(tx.transaction_id);return}
- $('#search').value=term;$('#filter').value='all';page=0;renderRows();navigate('transactions')
+ resetTableFilters();$('#search').value=term;$('#filter').value='all';page=0;renderRows();navigate('transactions')
 }
 function render(){
  lookup=new Map(data.rows.map(r=>[r.transaction_id,r]))
@@ -762,7 +881,7 @@ function render(){
  }).join('')
  const groups=data.communities.map(g=>({...g,score:Math.max(...g.accounts.map(id=>data.accounts[id].risk_score))})).sort((a,b)=>b.score-a.score||b.size-a.size).slice(0,4)
  $('#top-groups').innerHTML=groups.map(g=>`<button class="priority-row" data-group="${g.id}"><span class="score-ring labeled-score ${g.score>=70?'high':g.score>=40?'medium':'low'}" title="Максимальный балл риска: ${g.score} из 100"><span>${g.score}</span><small>риск</small></span><span class="priority-info"><b>Группа ${g.id}</b><small>Максимальный риск в группе</small></span><span class="priority-value"><b>${g.size} счетов</b><small>Открыть связи</small></span><span class="row-arrow" aria-hidden="true">›</span></button>`).join('')
- document.body.classList.add('ready');renderRows();renderCommunities();renderInsights()
+ document.body.classList.add('ready');prepareTableFilters();resetTableFilters();renderRows();renderCommunities();renderInsights();updateQueueCount()
  $('#dataset-caption').textContent=`${$('#filename').textContent} · Проверено ${data.stats.transactions} операций.`
  const routeBest=data.routes.findIndex(c=>c.score>=70)
  const best=routeBest>=0?routeBest:data.episodes.length?data.routes.length:-1
@@ -770,7 +889,7 @@ function render(){
  $('#next-title').textContent=recommended?(recommended.kind?'Начните со связанных операций':'Начните с возможной цепочки'):data.stats.high?'Начните с операций высокого риска':'Изучите результаты'
  $('#next-text').textContent=recommended?(recommended.kind?recommended.reason:`${recommended.transactions.length} переводов связаны по времени и суммам. Проверьте путь денег.`):data.stats.high?`${data.stats.high} операций с высоким приоритетом проверки.`:'Высокий риск не найден. При необходимости изучите остальные операции.'
  $('#next-case').textContent=best>=0?'Начать расследование →':'Посмотреть операции →'
- $('#next-case').onclick=()=>{if(best>=0){activeCase=best;navigate('routes')}else{ $('#filter').value=data.stats.high?'high':'all';$('#search').value='';page=0;renderRows();navigate('transactions')}}
+ $('#next-case').onclick=()=>{if(best>=0){activeCase=best;navigate('routes')}else{ resetTableFilters();$('#filter').value=data.stats.high?'high':'all';$('#search').value='';page=0;renderRows();navigate('transactions')}}
  $('#export-main').onclick=()=>$('#download').click()
  navigate('overview')
 }
@@ -789,12 +908,22 @@ function renderInsights(){
  const top=Math.max(1,...Array.from(days.values(),v=>v.total))
  const bars=[...days].slice(-31)
  $('#overview-insights').innerHTML=`<div class="panel"><h2>Активность переводов</h2><p>Последние ${bars.length} дней с операциями</p><div class="activity">${bars.map(([d,v])=>`<button title="${d}: ${v.total} операций, ${v.high} высокого риска" aria-label="${d}: ${v.total} операций, ${v.high} высокого риска" style="height:${Math.max(3,100*v.total/top)}%" data-date="${d}"><i style="height:${100*v.high/v.total}%"></i></button>`).join('')}</div><small>${bars[0][0]} — ${bars[bars.length-1][0]}</small></div>`
+ const panels=[['hour','По времени',r=>r.timestamp.slice(11,13),x=>x+':00–'+x+':59'],['channel','По каналам',r=>r.channel,channelName],['city','По городам',r=>r.city,x=>x]]
+ const flagged=data.rows.filter(r=>r.risk_score>=70)
+ $('#overview-insights').innerHTML+=panels.map(([kind,title,key,label])=>{
+  const counts=new Map()
+  for(const r of flagged){const v=key(r);counts.set(v,(counts.get(v)||0)+1)}
+  const items=[...counts].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,6),top=items[0]?.[1]||1
+  return `<div class="panel breakdown-panel"><h2>${title}</h2><p>Операции высокого риска${counts.size>6?' · 6 наиболее частых групп':''}</p>${items.length?items.map(([v,n])=>`<button class="breakdown-row" data-insight-kind="${kind}" data-insight-value="${esc(v)}" aria-label="${esc(label(v))}: ${n} операций высокого риска"><span>${esc(label(v))}</span><b>${n}</b><i aria-hidden="true"><span style="width:${100*n/top}%"></span></i></button>`).join(''):'<p class="hint">Нет операций высокого риска.</p>'}</div>`
+ }).join('')
  const q=data.quality
  $('#data-check-content').innerHTML=`<p>✓ Проверено ${q.required_columns} обязательных колонок и ${q.valid_rows} строк. Дубликатов ID не найдено.</p><p>Период: ${esc(q.first)} — ${esc(q.last)}.</p><p>У ${q.history_limited} операций история отправителя короче трёх предыдущих переводов. Индивидуальные сравнения ограничены.</p>`
 }
 document.addEventListener('click',e=>{
+ const insight=e.target.closest('[data-insight-kind]')?.dataset
+ if(insight&&data&&['hour','channel','city'].includes(insight.insightKind)){resetTableFilters();$('#filter').value='high';$('#tx-'+insight.insightKind).value=insight.insightValue;$('#extra-filters').open=true;renderRows();navigate('transactions');return}
  const day=e.target.closest('[data-date]')?.dataset.date
- if(day&&data){$('#search').value=day;$('#filter').value='all';page=0;renderRows();navigate('transactions')}
+ if(day&&data){resetTableFilters();$('#search').value=day;$('#filter').value='all';page=0;renderRows();navigate('transactions')}
 })
 function renderCase(){
  const box=$('#case-workspace')
@@ -809,7 +938,7 @@ function renderCase(){
  <label class="note-label">Заметка аналитика<textarea id="case-note" maxlength="2000" rows="3" placeholder="Что нужно уточнить?">${esc(state.note)}</textarea></label>
  <button class="primary" data-ai-case="${activeCase}">Спросить ИИ об этом случае</button> <button id="case-print" class="outline">Подготовить отчёт для PDF</button><small> Статус и заметки живут только в текущем окне.</small>`
  box.append(div)
- const saveNote=()=>caseNotes.set(activeCase,{status:$('#case-status').value,note:$('#case-note').value})
+ const saveNote=()=>{caseNotes.set(activeCase,{status:$('#case-status').value,note:$('#case-note').value});updateQueueCount()}
  $('#case-status').onchange=saveNote;$('#case-note').oninput=saveNote
  $('#case-print').onclick=()=>printSheet(c.transactions.map(id=>lookup.get(id)),`Расследование ${activeCase+1} · ${c.title}`,caseNotes.get(activeCase),c.kind?[]:c.accounts,c.reason)
 }
@@ -920,7 +1049,7 @@ async function load(file,source='case'){
   const result=await post('/analyse',{csv})
   if(request!==requestId){if(result.session)post('/clear',{session:result.session}).catch(()=>{});return}
   if(data?.session)post('/clear',{session:data.session}).catch(()=>{})
-  data=result;page=0;selectedChain=null;selectedGroup=null;assistantTarget=null;markedAccounts.clear();caseNotes.clear();activeCase=0
+  data=result;page=0;selectedChain=null;selectedGroup=null;assistantTarget=null;markedAccounts.clear();transactionReviews.clear();caseNotes.clear();queueLimit=50;activeCase=0
   resetChat()
   $('#filter').value='all';$('#search').value='';$('#depth').value='1'
   $('#summary-result').textContent=''
@@ -959,7 +1088,7 @@ $('#clear-data').onclick=async()=>{
  if(!data)return
  if(!confirm('Очистить текущий набор, заметки и оценки?'))return
  ++requestId;++labelRequest;stopReplay();closeGuide();const previous=data
- data=null;assistantTarget=null;lookup.clear();caseNotes.clear();markedAccounts.clear();selectedChain=null;selectedGroup=null;resetChat()
+ data=null;assistantTarget=null;lookup.clear();caseNotes.clear();markedAccounts.clear();transactionReviews.clear();queueLimit=50;updateQueueCount();selectedChain=null;selectedGroup=null;resetChat()
  if(previous.session)post('/clear',{session:previous.session}).catch(()=>{})
  document.body.classList.remove('ready');setBusy(false)
  $('#filename').textContent='Нет данных';$('#notice').textContent='Данные очищены.'
