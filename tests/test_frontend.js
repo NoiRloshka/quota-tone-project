@@ -70,6 +70,16 @@ for(let i=0;i<60;i++){
 if(!ghostFeet.some((f,i)=>Math.hypot(f.x-planted[i][0],f.y-planted[i][1])>50))fail('crawler steps did not follow body')
 
 
+const preview=investigationPlan(data),net=spiderNetwork(preview.targets)
+if(preview.targets.length>10||net.edges.length!==preview.targets.length)fail('spider preview limit')
+for(const edge of net.edges){const row=data.rows.find(r=>r.transaction_id===edge.id);if(!row||edge.from!==row.sender_account||edge.to!==row.receiver_account||edge.amount!==row.amount||edge.score!==row.risk_score)fail('spider invented edge')}
+if(net.nodes.some(n=>!Number.isFinite(n.x+n.y)||n.x<0||n.x>1||n.y<0||n.y>1))fail('spider graph geometry')
+const walk=spiderGraphWalk(net)
+if(new Set(walk.filter(x=>x.edge).map(x=>x.edge)).size!==net.edges.length)fail('spider missed a real edge')
+for(const step of walk){if(!net.byId.has(step.from)||!net.byId.has(step.to))fail('spider walk unknown node');if(step.edge&&!net.edges.some(e=>e.id===step.edge&&((e.from===step.from&&e.to===step.to)||(e.to===step.from&&e.from===step.to))))fail('spider walk invented edge')}
+
+const zig=[{x:30,y:40},{x:150,y:65},{x:90,y:110},{x:280,y:160}]
+for(let i=0;i<zig.length-1;i++){const a=spiderSpline(zig,i,0,390),b=spiderSpline(zig,i,1,390);if(Math.abs(a.x-zig[i].x)>1e-6||Math.abs(b.x-zig[i+1].x)>1e-6||Math.abs(b.y-zig[i+1].y)>1e-6)fail('spider spline continuity')}
 const noHigh=crawlerPlan(data.rows.map(r=>({...r,risk_score:20})))
 if(noHigh.highCount!==0||noHigh.highAmount!==0||noHigh.targets.length>6||noHigh.targets.some(r=>r.risk_score>=70))fail('crawler false positive on clean data')
 if(JSON.stringify(data.rows.map(r=>[r.transaction_id,r.risk_score]))!==beforeScores)fail('crawler changed existing risk scores')

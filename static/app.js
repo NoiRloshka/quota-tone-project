@@ -254,19 +254,21 @@ function save(name,text){const a=document.createElement('a');a.href=URL.createOb
 function csvCell(value){let s=String(value??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
 $('#report').onclick=()=>{try{let {id,account,rows}=relevant();let lines=[['Счёт',id],['Оценка счёта',account.risk_score],['Примечание','Подсказка аналитику, не обвинение'],[],['transaction_id','timestamp','sender_account','receiver_account','amount','risk_score','reasons'],...rows.map(r=>[r.transaction_id,r.timestamp,r.sender_account,r.receiver_account,r.amount,r.risk_score,r.reasons.join('; ')])];save('account-report.csv','\ufeff'+lines.map(line=>line.map(csvCell).join(',')).join('\r\n'))}catch(e){alert(e.message)}};
 let assistantTarget=null,assistantStatus={provider:'ollama',ready:false,reason:'unavailable'},assistantBusy=false,offlineSnapshot=false
-let chatMessages=[],chatRefs=[],chatBusy=false,chatThread=newThreadId(),mentionFromText=false
+let chatMessages=[],chatRefs=[],chatBusy=false,chatThread=newThreadId(),mentionFromText=false,activeSpider=null
 function newThreadId(){return 'trace-'+Date.now()+'-'+Math.random().toString(36).slice(2)}
 function chatReady(){return !offlineSnapshot&&['ollama','remote'].includes(assistantStatus.provider)&&assistantStatus.ready&&assistantStatus.chat_supported===true}
 function paintAssistantStatus(){
  const s=assistantStatus
  const label=offlineSnapshot?'ИИ доступен в серверной версии':s.provider==='remote'?(s.ready?'Trace AI · '+s.model+' · удалённо':'Trace AI не подключён'):s.provider==='openai'?(s.ready?'OpenAI · облачный режим':'OpenAI не настроен'):s.ready?'Ollama · '+s.model:s.reason==='model_missing'?'Модель '+s.model+' не загружена':'Ollama не подключён'
- $('#assistant-status').textContent=chatReady()?label:'Без модели · ответы по правилам'
+ $('#assistant-status').textContent=chatReady()?label:s.reason==='generation_failed'?'Ошибка Ollama · сводки по правилам':'Без модели · ответы по правилам'
  $('#assistant-status').classList.toggle('connected',chatReady())
  $('#ai-summary').disabled=!s.ready||assistantBusy||offlineSnapshot||s.provider==='remote'
  $('#assistant-help').hidden=s.ready||offlineSnapshot||['openai','remote'].includes(s.provider)
  $('#refresh-ai').hidden=offlineSnapshot
  $('#chat-send').disabled=!data||chatBusy||assistantBusy
- $('#chat-new').disabled=chatBusy
+ const canCancel=chatBusy&&activeSpider?.handedOff&&!activeSpider.answer&&!activeSpider.cancelled&&activeSpider.thread===chatThread
+ $('#chat-new').disabled=chatBusy&&!canCancel
+ $('#chat-new').textContent=canCancel?'Отменить обзор':'Новый чат'
  $('#chat-hint').textContent=chatBusy?'Модель готовит ответ…':chatReady()?(s.provider==='remote'?'Удалённо: вопрос и выборка фактов отправятся на Mac участника. Ответ — черновик.':'Локально на вашем компьютере. Ответ — черновик, не решение.'):'Доступны локальные сводки и подсказки без ИИ. Для свободного диалога '+(offlineSnapshot?'запустите Trace с Ollama.':s.provider==='remote'?'подключите Trace AI.':'подключите Ollama.')
 }
 async function refreshAssistantStatus(){
@@ -279,11 +281,12 @@ function setAssistantTarget(target=null){
  assistantTarget=target
  const c=target?.scope==='investigation'?investigationAt(target.index):null
  $('#assistant-account').value=$('#account').value
- $('#assistant-context').textContent=target?.scope==='transaction'?'Операция '+target.id:c?c.title+' · '+c.transactions.length+' перев.':'Счёт '+$('#account').value
+ $('#assistant-context').textContent=target?.scope==='dataset'?'Весь загруженный файл':target?.scope==='transaction'?'Операция '+target.id:c?c.title+' · '+c.transactions.length+' перев.':'Счёт '+$('#account').value
  $('#summary-result').textContent=''
  renderAssistantEvidence()
 }
 function assistantRows(){
+ if(assistantTarget?.scope==='dataset')return {title:'Весь файл',rows:investigationPlan(data).targets}
  const chosen=relevant()
  if(assistantTarget?.scope==='transaction')return {title:'Операция '+assistantTarget.id,rows:[lookup.get(assistantTarget.id)]}
  if(assistantTarget?.scope==='investigation'){
@@ -296,6 +299,19 @@ function renderAssistantEvidence(){
  if(!data||!$('#account').value)return
  const {rows}=assistantRows()
  if(!rows.length)return
+ if(assistantTarget?.scope==='dataset'){
+  const plan=investigationPlan(data),network=spiderNetwork(plan.targets)
+  $('#assistant-evidence').innerHTML=`<div class="spider-chat-summary"><strong>${plan.total} операций · ${plan.highCount} высокого риска</strong><small>${network.nodes.length} счетов и ${network.edges.length} переводов в показанной сети</small></div><div class="spider-chat-graph"><canvas id="spider-chat-canvas" aria-hidden="true"></canvas><div id="spider-chat-nodes"></div></div><div class="assistant-facts"><small>Операции в сети</small>${plan.targets.map(r=>`<button class="evidence-link" data-tx="${esc(r.transaction_id)}"><span>${esc(r.transaction_id)} <small>${money(r.amount)}</small></span><span class="pill risk-${r.risk_score>=70?'high':r.risk_score>=40?'medium':'low'}">${r.risk_score} →</span></button>`).join('')}</div><div class="spider-chat-actions"><button class="outline" id="replay-spider" type="button">Повторить паука</button><button class="outline" id="spider-chat-pdf" type="button">Отчёт PDF</button></div>`
+  $('#replay-spider').onclick=openCrawler
+  $('#spider-chat-pdf').onclick=()=>printSheet(plan.targets,'Обзор сети переводов',null,[],`Выборка ${plan.targets.length} из ${plan.total} операций. Высокий риск по файлу: ${plan.highCount} на ${money(plan.highAmount)}.`)
+  const graph=$('#spider-chat-canvas'),layer=$('#spider-chat-nodes')
+  layer.innerHTML=network.nodes.map(n=>`<button class="spider-node ${n.score>=70?'high':n.score>=40?'medium':''}" data-acc="${esc(n.id)}" title="Открыть счёт ${esc(n.id)}" type="button">${esc(n.id)}</button>`).join('')
+  const nodeElements=new Map(Array.from(layer.querySelectorAll('[data-acc]'),e=>[e.dataset.acc,e]))
+  const draw=()=>{const w=graph.clientWidth,h=graph.clientHeight;if(!w||!h)return;const dpr=Math.min(window.devicePixelRatio||1,2);graph.width=w*dpr;graph.height=h*dpr;const g=graph.getContext('2d');if(!g)return;g.setTransform(dpr,0,0,dpr,0,0);spiderDrawNetwork(g,{network,graphTime:2000,nodeElements},w,h)}
+  if(typeof ResizeObserver!=='undefined'){const observer=new ResizeObserver(()=>{if(!graph.isConnected)observer.disconnect();else draw()});observer.observe(graph)}
+  requestAnimationFrame(draw)
+  return
+ }
  const score=Math.max(...rows.map(r=>r.risk_score)),level=score>=70?'high':score>=40?'medium':'low'
  const label={high:'Высокий риск',medium:'Средний риск',low:'Низкий риск'}[level]
  $('#assistant-evidence').innerHTML=`<div class="assistant-score"><span class="score-ring ${level}">${score}</span><div><b>${label} · ${score}/100</b><small>${rows.length} операций в контексте · 100 означает максимальный риск</small></div></div><div class="assistant-facts"><small>Исходные операции для проверки</small>${rows.slice(0,3).map(r=>`<button class="evidence-link" data-tx="${esc(r.transaction_id)}"><span>${esc(r.transaction_id)} <small>${money(r.amount)}</small></span><span class="pill risk-${r.risk_score>=70?'high':r.risk_score>=40?'medium':'low'}">${r.risk_score} →</span></button>`).join('')}</div>`
@@ -349,17 +365,22 @@ function chatAnswerHTML(text,refs={}){
   return ref?`<button type="button" class="chat-citation" ${ref.kind==='transaction'?'data-tx':'data-acc'}="${esc(ref.id)}" title="Открыть ${ref.kind==='transaction'?'операцию':'счёт'}">${esc(ref.id)}</button>`:'<span class="unverified-ref" title="Ссылка отсутствует в переданных фактах">неподтверждённая ссылка</span>'
  }).join('')
 }
+function spiderWeaveGlyph(){
+ return '<span class="spider-weave-glyph" aria-hidden="true">'+Array.from({length:10},(_,i)=>'<i style="--leg:'+i+'"></i>').join('')+'<b></b></span>'
+}
 function renderChat(){
  const log=$('#chat-log')
  if(!chatMessages.length){
   log.innerHTML='<div class="chat-empty"><span class="chat-avatar">✦</span><h2>Что хотите выяснить?</h2><p>Спросите о риске, причинах и переводах. Добавьте другие операции или счета через @, чтобы сравнить их.</p></div>'
- }else log.innerHTML=chatMessages.map(m=>m.role==='user'?`<div class="chat-turn user-turn"><div class="chat-user"><div class="chat-text">${esc(m.text)}</div>${m.refs?.length?`<div class="chat-turn-refs">${m.refs.map(x=>`<button type="button" class="chat-citation" ${x.kind==='transaction'?'data-tx':'data-acc'}="${esc(x.id)}">${esc(x.id)}</button>`).join('')}</div>`:''}<small>${esc(m.context||'')}</small></div></div>`:`<div class="chat-turn model-turn"><span class="chat-avatar">✦</span><div class="chat-model"><small>${m.error?'Не удалось получить ответ':m.local?'Локальная сводка · без ИИ':'ИИ · '+esc(m.model||'Ollama')+' · черновик'}</small><div class="chat-text">${m.error?esc(m.text):chatAnswerHTML(m.text,m.refs)}</div>${m.truncated?'<small>Ответ достиг лимита длины. Можно задать уточняющий вопрос.</small>':''}</div></div>`).join('')
+ }else log.innerHTML=chatMessages.map(m=>m.role==='user'?`<div class="chat-turn user-turn"><div class="chat-user"><div class="chat-text">${esc(m.text)}</div>${m.refs?.length?`<div class="chat-turn-refs">${m.refs.map(x=>`<button type="button" class="chat-citation" ${x.kind==='transaction'?'data-tx':'data-acc'}="${esc(x.id)}">${esc(x.id)}</button>`).join('')}</div>`:''}<small>${esc(m.context||'')}</small></div></div>`:`<div class="chat-turn model-turn ${m.weave?'spider-weave':''}"><span class="chat-avatar">✦</span><div class="chat-model">${m.weave?spiderWeaveGlyph():''}<small>${m.error?'Не удалось получить ответ':m.local?'Локальная сводка · без ИИ':'ИИ · '+esc(m.model||'Ollama')+' · черновик'}</small><div class="chat-text">${m.error?esc(m.text):chatAnswerHTML(m.text,m.refs)}</div>${m.truncated?'<small>Ответ достиг лимита длины. Можно задать уточняющий вопрос.</small>':''}</div></div>`).join('')
  if(chatBusy)log.insertAdjacentHTML('beforeend','<div class="chat-turn model-turn"><span class="chat-avatar">✦</span><div class="ai-loading"><span class="loading-dot"></span>Готовлю ответ…</div></div>')
+ for(const m of chatMessages)m.weave=false
  $('#chat-starters').hidden=chatMessages.length>0
  log.scrollTop=log.scrollHeight
 }
-function resetChat(clearServer=false){
- const previous=chatThread;chatThread=newThreadId();chatRefs=[];chatMessages=[]
+function resetChat(clearServer=false,keepSpider=false){
+ if(!keepSpider)cancelSpiderRun()
+ const previous=chatThread;chatThread=newThreadId();chatRefs=[];chatMessages=[];chatBusy=false
  $('#chat-input').value='';$('#mention-picker').hidden=true;mentionFromText=false
  if(clearServer&&data?.session&&!offlineSnapshot)post('/chat-clear',{session:data.session,thread:previous}).catch(()=>{})
  renderAttachments();renderChat();paintAssistantStatus()
@@ -408,7 +429,7 @@ async function sendChat(question){
   if(data!==snapshot||thread!==chatThread)return
   chatMessages.push({role:'assistant',text:result.text,model:result.model,refs:result.refs,truncated:result.truncated})
  }catch(e){if(data===snapshot&&thread===chatThread)chatMessages.push({role:'assistant',error:true,text:e.message+' Ваш вопрос остался в диалоге. Проверьте подключение и повторите.'})}
- finally{chatBusy=false;renderChat();paintAssistantStatus()}
+ finally{if(data===snapshot&&thread===chatThread){chatBusy=false;renderChat();paintAssistantStatus()}}
 }
 $('#chat-form').onsubmit=e=>{e.preventDefault();sendChat($('#chat-input').value)}
 $('#chat-new').onclick=()=>resetChat(true)
@@ -844,7 +865,10 @@ $('#assistant-account').onchange=()=>{
  $('#account').value=$('#assistant-account').value
  setAssistantTarget()
 }
-$('#assistant-map').onclick=()=>navigate('network')
+$('#assistant-map').onclick=()=>{
+ if(assistantTarget?.scope==='dataset'){const hub=spiderNetwork(investigationPlan(data).targets).nodes[0];if(hub)$('#account').value=hub.id}
+ navigate('network')
+}
 $('#graph-ask').onclick=()=>{setAssistantTarget();navigate('assistant');$('#chat-input').value='Почему этот счёт получил такой риск?';$('#chat-input').focus()}
 $('#account-search-form').onsubmit=e=>{
  e.preventDefault();if(!data)return
@@ -1026,7 +1050,7 @@ $('#guide-next').onclick=()=>{if(guideIndex<guideSteps.length-1)showGuide(guideI
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&guideIndex>=0){closeGuide();$('#help').focus()}})
 function setBusy(busy){
  document.body.classList.toggle('busy',busy)
- for(const id of ['choose-file','demo','case-data','replace-data','file'])$('#'+id).disabled=busy
+ for(const id of ['choose-file','demo','case-data','replace-data','file','spider-demo','spider-demo-start'])$('#'+id).disabled=busy
  $('#dropzone').setAttribute('aria-busy',String(busy))
 }
 // Ghost crawler: a visual replay of results already produced by the real engine.
@@ -1050,12 +1074,15 @@ function crawlerPlan(rows,maxTargets=12){
  return {targets,lines:ordered.filter(r=>visible.has(r.transaction_id)),highCount:high.length,highAmount:high.reduce((sum,r)=>sum+r.amount,0),total:ordered.length}
 }
 let crawler=null
+function cancelSpiderRun(){if(activeSpider){activeSpider.cancelled=true;activeSpider.abort?.abort();activeSpider=null}}
 $('#open-crawler .crawler-entry-icon').innerHTML='<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 17 9 12 5 14M15 20 7 18 4 21M15 23 7 26 5 30M17 26 12 32 12 36M24 17 31 12 35 14M25 20 33 18 36 21M25 23 33 26 35 30M23 26 28 32 28 36"/><ellipse cx="20" cy="23" rx="6" ry="9" fill="currentColor" stroke="none"/><circle cx="20" cy="12" r="4" fill="currentColor" stroke="none"/><path d="M18.5 11h3" stroke="var(--paper)" stroke-width="1.5"/></svg>'
 function crawlerCancelFrame(){
  if(crawler?.raf){cancelAnimationFrame(crawler.raf);crawler.raf=0}
 }
 function crawlerReset(){
  crawlerCancelFrame()
+ if(crawler&&!crawler.handedOff){crawler.cancelled=true;crawler.abort?.abort()}
+
  crawler=null
  $('#crawler-lines').innerHTML=''
  $('#crawler-findings').innerHTML=''
@@ -1075,7 +1102,7 @@ function crawlerReport(){
  $('#crawler-progress-label').textContent=`Показано ${count} из ${limit} операций обзора`
  $('#crawler-state').textContent=crawlerPhaseName(s)
  $('#crawler').dataset.phase=s.done?'done':s.paused?'paused':s.phase||'approach'
- $('#crawler-findings').innerHTML=count?crawlerCards(s.plan.targets.slice(s.done?0:Math.max(0,count-3),count).reverse()):'<p class="crawler-disclaimer">Здесь появятся операции, на которых остановится паук.</p>'
+ $('#crawler-findings').innerHTML=count?crawlerCards(s.plan.targets.slice(s.done?0:Math.max(0,count-3),count).reverse()):'<p class="crawler-disclaimer">Здесь появятся найденные операции.</p>'
  $('#crawler-pause').textContent=s.paused?'Продолжить':'Пауза'
  for(const id of ['crawler-pause','crawler-speed-wrap','crawler-skip'])$('#'+id).hidden=s.done
  for(const id of ['crawler-results','crawler-restart','crawler-pdf'])$('#'+id).hidden=!s.done
@@ -1108,7 +1135,7 @@ function crawlerAt(path,elapsed){
  return {x:u*u*u*path.from.x+3*u*u*t*path.c1.x+3*u*t*t*path.c2.x+t*t*t*path.to.x,y:u*u*u*path.from.y+3*u*u*t*path.c1.y+3*u*t*t*path.c2.y+t*t*t*path.to.y}
 }
 function crawlerPhaseName(s){
- return s.done?'Обзор завершён':s.paused?'Обзор на паузе':s.phase==='sweep'?'Читает строку перевода':s.phase==='examine'?'Проверяет сумму':s.phase==='reveal'?'Операция отмечена':'Паук просматривает выписку'
+ return s.done?'Обзор завершён':s.paused?'Обзор на паузе':s.phase==='graph'?'Соединяет счета':s.phase==='document'?'Исследует выписку':s.phase==='sweep'?'Читает строку перевода':s.phase==='examine'?'Проверяет сумму':s.phase==='reveal'?'Операция отмечена':'Паук просматривает выписку'
 }
 function crawlerPoint(el,stageRect,stage){
  const r=el.getBoundingClientRect(),sx=stageRect.width/stage.clientWidth||1,sy=stageRect.height/stage.clientHeight||1
@@ -1203,7 +1230,8 @@ function crawlerDrawSpider(s,dt,stageRect,paper,stage,geo){
  const angle=body.angle,bob=Math.sin(body.gait*4*Math.PI)*1.4*body.walk+Math.sin(s.clock/480)*.6
  // The web is drawn behind the robot, with a little traveling bead of light
  // along the most recent detected link. No added nodes or fake findings.
- const recent=s.plan.targets.slice(Math.max(0,s.index-6),s.index).filter(r=>r.risk_score>=70)
+ if(s.phase==='graph')spiderDrawNetwork(g,s,w,h)
+ const recent=s.phase==='graph'?[]:s.plan.targets.slice(Math.max(0,s.index-6),s.index).filter(r=>r.risk_score>=70)
  for(let i=0;i<recent.length;i++){
   const mark=s.elements.get(recent[i].transaction_id)?.querySelector('mark');if(!mark)continue
   const p=crawlerPoint(mark,stageRect,stage)
@@ -1226,7 +1254,7 @@ function crawlerDrawSpider(s,dt,stageRect,paper,stage,geo){
   g.fillStyle=sheen;g.fillRect(scan-12,p.top-3,24,p.height+6)
   g.strokeStyle='#9069cf';g.beginPath();g.moveTo(scan,p.top-3);g.lineTo(scan,p.top+p.height+3);g.stroke();g.restore()
  }
- if(s.pulseMark&&s.pulseTime<660){
+ if(s.phase!=='graph'&&s.pulseMark&&s.pulseTime<660){
   const p=crawlerPoint(s.pulseMark,stageRect,stage),t=s.pulseTime/660
   g.save()
   for(let j=0;j<2;j++){
@@ -1291,72 +1319,287 @@ function crawlerShowPop(s,stage,stageRect,dt){
  el.style.opacity=String(opacity)
  el.style.transform=`translate(-50%,-100%) translateY(${-6*t}px) scale(${.60+.40*bounce})`
 }
+// Trace 4: the same evidence drives the document, the network and the assistant.
+function investigationPlan(dataset){
+ const old=crawlerPlan(dataset.rows,10),byId=new Map(dataset.rows.map(r=>[r.transaction_id,r]))
+ const supplied=(dataset.investigation_preview?.transaction_ids||[]).map(id=>byId.get(id)).filter(Boolean)
+ const targets=(supplied.length?supplied:old.targets).slice(0,10).sort((a,b)=>a.timestamp.localeCompare(b.timestamp)||a.transaction_id.localeCompare(b.transaction_id))
+ const visible=new Set(targets.map(r=>r.transaction_id))
+ const ordered=[...dataset.rows].sort((a,b)=>a.timestamp.localeCompare(b.timestamp)||a.transaction_id.localeCompare(b.transaction_id))
+ for(let i=0;i<ordered.length;i++)if(targets.includes(ordered[i])){
+  if(i>0)visible.add(ordered[i-1].transaction_id)
+  if(i+1<ordered.length)visible.add(ordered[i+1].transaction_id)
+ }
+ return {...old,targets,lines:ordered.filter(r=>visible.has(r.transaction_id)),cases:dataset.investigation_preview?.cases||[]}
+}
+// Continuous Catmull-Rom interpolation through document waypoints. The time
+// parameter is linear, so a waypoint is passed without an artificial pause.
+function spiderSpline(points,i,t,w){
+ const a=points[Math.max(0,i-1)],b=points[i],c=points[i+1],d=points[Math.min(points.length-1,i+2)]
+ const v=k=>.5*((2*b[k])+(-a[k]+c[k])*t+(2*a[k]-5*b[k]+4*c[k]-d[k])*t*t+(-a[k]+3*b[k]-3*c[k]+d[k])*t*t*t)
+ return {x:crawlerClamp(v('x'),22,Math.max(22,w-22)),y:v('y')}
+}
+function spiderNetwork(rows){
+ const byId=new Map(),edges=[]
+ for(const r of rows){
+  for(const id of [r.sender_account,r.receiver_account]){
+   if(!byId.has(id))byId.set(id,{id,degree:0,score:0})
+   const n=byId.get(id);n.degree++;n.score=Math.max(n.score,r.risk_score)
+  }
+  edges.push({id:r.transaction_id,from:r.sender_account,to:r.receiver_account,amount:r.amount,score:r.risk_score})
+ }
+ const nodes=[...byId.values()].sort((a,b)=>b.degree-a.degree||a.id.localeCompare(b.id))
+ // Deterministic force layout, in normalized coordinates. The top hub is near
+ // the center; other components stay inside the viewport without labels colliding.
+ nodes.forEach((n,i)=>{const a=i*2.39996323;n.x=i===0?.5:.5+Math.cos(a)*.34;n.y=i===0?.5:.5+Math.sin(a)*.34})
+ for(let k=0;k<110;k++){
+  const shift=nodes.map(()=>({x:0,y:0}))
+  for(let i=0;i<nodes.length;i++)for(let j=i+1;j<nodes.length;j++){
+   const a=nodes[i],b=nodes[j],dx=a.x-b.x,dy=a.y-b.y,l=Math.max(.025,Math.hypot(dx,dy)),f=.00085/(l*l)
+   shift[i].x+=dx/l*f;shift[i].y+=dy/l*f;shift[j].x-=dx/l*f;shift[j].y-=dy/l*f
+  }
+  for(const e of edges){const a=byId.get(e.from),b=byId.get(e.to);if(a===b)continue
+   const dx=b.x-a.x,dy=b.y-a.y,l=Math.max(.01,Math.hypot(dx,dy)),f=(l-.27)*.037
+   const i=nodes.indexOf(a),j=nodes.indexOf(b)
+   shift[i].x+=dx/l*f;shift[i].y+=dy/l*f;shift[j].x-=dx/l*f;shift[j].y-=dy/l*f
+  }
+  nodes.forEach((n,i)=>{n.x=crawlerClamp(n.x+shift[i].x+(.5-n.x)*.009,.08,.92);n.y=crawlerClamp(n.y+shift[i].y+(.5-n.y)*.009,.11,.89)})
+ }
+ return {nodes,edges,byId}
+}
+// Visit actual edges. Returning to a hub follows an already woven edge;
+// moving between disconnected components draws no financial link.
+function spiderGraphWalk(net){
+ const pending=new Set(net.edges.map(e=>e.id)),steps=[],used=[],origin=net.nodes[0]?.id
+ let at=origin
+ while(pending.size&&steps.length<80){
+  let edge=net.edges.find(e=>pending.has(e.id)&&(e.from===at||e.to===at))
+  if(!edge){
+   const queue=[{id:at,path:[]}],seen=new Set([at]);let route=null
+   while(queue.length){
+    const cur=queue.shift()
+    if(net.edges.some(e=>pending.has(e.id)&&(e.from===cur.id||e.to===cur.id))){route=cur.path;break}
+    for(const e of used){const next=e.from===cur.id?e.to:e.to===cur.id?e.from:null
+     if(next&&!seen.has(next)){seen.add(next);queue.push({id:next,path:[...cur.path,{from:cur.id,to:next}]})}
+    }
+   }
+   if(route?.length){steps.push(...route);at=route[route.length-1].to;continue}
+   edge=net.edges.find(e=>pending.has(e.id));if(at!==edge.from)steps.push({from:at,to:edge.from});at=edge.from
+  }
+  const to=edge.from===at?edge.to:edge.from
+  steps.push({from:at,to,edge:edge.id});used.push(edge);pending.delete(edge.id);at=to
+ }
+ return steps
+}
+function spiderDocPath(s,stage,paper,rect){
+ const points=[{x:s.x,y:s.y}],w=stage.clientWidth
+ s.plan.targets.filter(r=>!s.visited.has(r.transaction_id)).forEach((r,i)=>{
+  const el=s.elements.get(r.transaction_id),m=crawlerPoint(el.querySelector('mark'),rect,stage)
+  const y=m.y+paper.scrollTop-20,px=crawlerClamp(m.x-9,30,w-30)
+  // Broad left-to-right passes with alternating diagonal deviations.
+  const left=crawlerClamp(w*(i%2?.35:.20),35,w-38)
+  points.push({x:left,y:y+(i%2?-32:18)},{x:crawlerClamp((left+px)*.5,25,w-25),y:y+(i%2?28:-28)},{x:px,y,mark:r.transaction_id})
+ })
+ s.waypoints=points;s.segment=0;s.segmentTime=0;s.viewportWidth=w;s.viewportHeight=stage.clientHeight
+}
+function spiderGraphPosition(s,n,w,h,t=1){
+ const x=26+n.x*(w-52),y=20+n.y*(h-40),origin=s.origins?.get(n.id)||{x:w*.5,y:h*.5}
+ const f=crawlerEase(t)
+ return {x:origin.x+(x-origin.x)*f,y:origin.y+(y-origin.y)*f}
+}
+function spiderGraphStart(s,stage,paper,rect){
+ s.origins=new Map()
+ for(const r of s.plan.targets){
+  const mark=s.elements.get(r.transaction_id)?.querySelector('mark')
+  if(!mark)continue
+  const pos=crawlerPoint(mark,rect,stage)
+  for(const id of [r.sender_account,r.receiver_account])if(!s.origins.has(id))s.origins.set(id,{x:crawlerClamp(pos.x,30,stage.clientWidth-30),y:crawlerClamp(pos.y,30,stage.clientHeight-30)})
+ }
+ s.y-=paper.scrollTop;s.body.y=s.y;paper.scrollTop=0
+ s.feet=Array.from({length:10},()=>({}));s.phase='graph';s.graphTime=0;s.graphWalk=spiderGraphWalk(s.network);s.graphDuration=650+s.graphWalk.length*175+480;s.graphEdgeStep=new Map(s.graphWalk.map((step,i)=>[step.edge,i]).filter(([id])=>id))
+ $('#crawler').dataset.phase='graph';$('#crawler-state').textContent='Соединяет счета'
+ $('#crawler-stage').classList.add('network-stage')
+ $('#crawler-pop').hidden=true;s.popMark=null;s.pulseMark=null
+ $('#spider-graph-label').hidden=false
+ $('#spider-graph-label').textContent=s.network.nodes.length+' счетов · '+s.network.edges.length+' переводов в выборке'
+ $('#spider-graph-nodes').innerHTML=s.network.nodes.map(n=>'<span class="spider-node '+(n.score>=70?'high':n.score>=40?'medium':'')+'" data-spider-node="'+esc(n.id)+'" title="'+esc(n.id)+'">'+esc(n.id)+'</span>').join('')
+ s.nodeElements=new Map(Array.from($('#spider-graph-nodes').querySelectorAll('[data-spider-node]'),e=>[e.dataset.spiderNode,e]))
+}
+function spiderDrawNetwork(g,s,w,h){
+ const morph=crawlerClamp(s.graphTime/650,0,1)
+ const pos=new Map(s.network.nodes.map(n=>[n.id,spiderGraphPosition(s,n,w,h,morph)]))
+ const visible=crawlerClamp(s.graphTime/1650,0,1)*s.network.edges.length
+ s.network.edges.forEach((e,i)=>{
+  const a=pos.get(e.from),b=pos.get(e.to),f=s.graphEdgeStep?crawlerClamp((s.graphTime-650)/175-(s.graphEdgeStep.get(e.id)??1000),0,1):crawlerClamp(visible-i,0,1)
+  if(f<=0)return
+  const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy),end={x:a.x+dx*f,y:a.y+dy*f}
+  const color=e.score>=70?'#cc7188':e.score>=40?'#c8a166':'#9b91b4'
+  g.strokeStyle=color;g.lineWidth=1.8;g.globalAlpha=.8
+  g.beginPath();g.moveTo(a.x,a.y)
+  if(len<2)g.arc(a.x+12,a.y,12,Math.PI,Math.PI*3)
+  else g.lineTo(end.x,end.y)
+  g.stroke()
+  if(f===1&&len>25){
+   const angle=Math.atan2(dy,dx),px=b.x-Math.cos(angle)*15,py=b.y-Math.sin(angle)*15
+   g.fillStyle=color;g.beginPath();g.moveTo(px,py);g.lineTo(px-8*Math.cos(angle-.48),py-8*Math.sin(angle-.48));g.lineTo(px-8*Math.cos(angle+.48),py-8*Math.sin(angle+.48));g.closePath();g.fill()
+   const v=(s.graphTime/900+i*.13)%1;g.globalAlpha=.95;g.fillStyle='#ede2ff';g.beginPath();g.arc(a.x+dx*v,a.y+dy*v,2.2,0,Math.PI*2);g.fill()
+  }
+  g.globalAlpha=1
+ })
+ s.network.nodes.forEach(n=>{
+  const p=pos.get(n.id),el=s.nodeElements?.get(n.id)
+  if(el){el.style.left=p.x+'px';el.style.top=p.y+'px';el.style.opacity=String(.25+.75*morph)}
+  g.fillStyle=n.score>=70?'#d88c9f':n.score>=40?'#d4ae79':'#b8a9dd'
+  g.globalAlpha=.2;g.beginPath();g.arc(p.x,p.y,14,0,Math.PI*2);g.fill();g.globalAlpha=1
+  g.beginPath();g.arc(p.x,p.y,5,0,Math.PI*2);g.fill()
+ })
+}
+function spiderFallback(s,reason=''){
+ const refs={},high=s.plan.highCount
+ const highRows=s.plan.targets.filter(r=>r.risk_score>=70).sort((a,b)=>b.risk_score-a.risk_score),targets=[]
+ for(const r of highRows)if(!targets.some(x=>x.reasons[0]===r.reasons[0])&&targets.length<3)targets.push(r)
+ for(const r of highRows)if(!targets.includes(r)&&targets.length<2)targets.push(r)
+ const lines=targets.map((r,i)=>{const alias='E'+(i+1);refs[alias]={kind:'transaction',id:r.transaction_id}
+  return alias+' · '+money(r.amount)+' · риск '+r.risk_score+'/100. '+plainReason(r.reasons[0])})
+ let text='В файле '+s.plan.total+' операций. Высокий риск: '+high+' на '+money(s.plan.highAmount)+'.'
+ if(s.plan.cases.length)text+='\n\nВ выборке: '+[...new Set(s.plan.cases.map(c=>c.title))].join(', ')+'.'
+ if(lines.length)text+='\n\nНачните проверку с этих операций:\n'+lines.join('\n')
+ else text+='\n\nОпераций высокого риска не обнаружено. Это не гарантирует отсутствие нарушений.'
+ text+='\n\nОценка помогает определить приоритет проверки. Для вывода нужны дополнительные сведения.'
+ if(reason)text+='\n\n'+reason
+ return {role:'assistant',local:true,text,refs,weave:true}
+}
+function spiderChatUpdate(s){
+ if(!s.handedOff||s.dataset!==data||s.thread!==chatThread)return
+ const message=s.answer||s.partial
+ if(message){
+  const previous=chatMessages.findIndex(m=>m.spiderReply)
+  const item={...message,spiderReply:true,weave:previous<0}
+  if(previous<0)chatMessages.push(item);else chatMessages[previous]=item
+ }
+ chatBusy=!s.answer;renderChat();paintAssistantStatus()
+}
+async function spiderPrepareAnswer(s){
+ if(!offlineSnapshot)await refreshAssistantStatus()
+ if(s.cancelled||s.dataset!==data)return
+ if(!chatReady()||assistantStatus.provider!=='ollama'||s.wasBusy){
+  $('#spider-ai-state').textContent='Сводка по правилам · без LLM'
+  s.answer=spiderFallback(s,assistantStatus.provider==='remote'?'Удалённая модель требует явного подтверждения. Можно задать вопрос в чате.':s.wasBusy?'Модель уже обрабатывает другой запрос.':'Локальная Ollama сейчас недоступна.')
+  spiderChatUpdate(s);return
+ }
+ if(crawler===s)$('#spider-ai-state').textContent='Ollama анализирует факты параллельно'
+ const payload={session:s.dataset.session,thread:s.thread,scope:'dataset',question:'Дай краткий обзор всего загруженного файла и показанной сети. Приведи 2–3 проверяемых основания со ссылками на операции. Что проверить первым? Укажи, что это выборка и оценка не доказывает нарушение.',mentions:[],provider:'ollama',consent:true}
+ try{
+  const response=await fetch('/chat-stream',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:s.abort.signal})
+  if(!response.ok){const r=await response.json();throw Error(r.error||'Модель недоступна')}
+  const reader=response.body.getReader(),decoder=new TextDecoder()
+  let buffer='',lastPaint=0
+  const handle=line=>{
+   if(!line.trim())return
+   const event=JSON.parse(line)
+   if(event.type==='start')s.partial={role:'assistant',text:'',model:event.model,refs:event.refs}
+   if(event.type==='delta'&&s.partial){s.partial.text+=event.text;if(performance.now()-lastPaint>100){lastPaint=performance.now();spiderChatUpdate(s)}}
+   if(event.type==='done'){s.answer={role:'assistant',...event.result,weave:true};if(crawler===s)$('#spider-ai-state').textContent='Ответ Ollama готов'}
+   if(event.type==='error')throw Error(event.error)
+  }
+  for(;;){const {done,value}=await reader.read();if(done)break
+   if(s.cancelled||s.dataset!==data){await reader.cancel();return}
+   buffer+=decoder.decode(value,{stream:true});let nl
+   while((nl=buffer.indexOf('\n'))>=0){handle(buffer.slice(0,nl));buffer=buffer.slice(nl+1)}
+  }
+  buffer+=decoder.decode();handle(buffer)
+  if(!s.answer)throw Error('Ответ не завершён')
+ }catch(e){if(!s.cancelled&&s.dataset===data){assistantStatus={...assistantStatus,ready:false,reason:'generation_failed'};s.answer=spiderFallback(s,'Ответ Ollama не завершён. Можно повторить запрос в чате.');if(crawler===s)$('#spider-ai-state').textContent='Ollama не завершила ответ · сводка по правилам'}}
+ spiderChatUpdate(s)
+}
+function spiderHandoff(s){
+ if(s.handedOff||s.cancelled||s.dataset!==data)return
+ s.handedOff=true;closeCrawler()
+ resetChat(false,true);chatThread=s.thread
+ setAssistantTarget({scope:'dataset'})
+ chatMessages=[{role:'user',text:'Разбери загруженный файл и связанную сеть операций.',context:'Весь файл',refs:[]}]
+ chatBusy=!s.answer
+ navigate('assistant')
+ spiderChatUpdate(s);$('#chat-log').scrollTop=0
+}
 function crawlerFrame(now){
  const s=crawler;if(!s||s.done||s.paused||!$('#crawler').open)return
  s.raf=0
  if(data!==s.dataset){closeCrawler();return}
- const speed=Number($('#crawler-speed').value)||1
- const dt=Math.min(50,Math.max(1,now-(s.last||now-16)))*speed;s.last=now;s.clock+=dt
- const stage=$('#crawler-stage'),paper=$('#crawler-paper'),stageRect=stage.getBoundingClientRect()
- let geo=s.phase==='reveal'?s.revealedGeo:crawlerGeometry(s,stage,stageRect,paper)
- if(!geo){crawlerComplete();return}
- // A resize during replay starts a fresh motion segment in the new layout.
- if(s.viewportWidth!==geo.w||s.viewportHeight!==geo.h){
-  s.viewportWidth=geo.w;s.viewportHeight=geo.h
-  s.feet=Array.from({length:10},()=>({}))
-  if(s.phase!=='reveal'){geo.line.classList.add('scanning');s.x=crawlerClamp(s.x,24,Math.max(24,geo.w-24));s.y=crawlerClamp(s.y,paper.scrollTop+25,paper.scrollTop+geo.h-25);crawlerSetPhase(s,'approach',geo)}
- }
- if(!s.phase){geo.line.classList.add('scanning');crawlerSetPhase(s,'approach',geo)}
- s.elapsed+=dt;s.flash=Math.max(0,s.flash-dt);s.pulseTime+=dt
- if(s.path){
-  const pos=crawlerAt(s.path,s.elapsed);s.x=pos.x;s.y=pos.y
- }
- // The camera follows the spider, not the next amount. This keeps walking
- // feet and the page locked together while allowing smooth scroll.
- const targetScroll=crawlerClamp(s.y-geo.h*.43,0,Math.max(0,paper.scrollHeight-paper.clientHeight))
- const delta=targetScroll-paper.scrollTop
- paper.scrollTop=Math.abs(delta)<.8?targetScroll:paper.scrollTop+delta*(1-Math.exp(-dt/120))
- if(s.phase!=='reveal')geo=crawlerGeometry(s,stage,stageRect,paper)
- crawlerDrawSpider(s,dt,stageRect,paper,stage,geo)
- crawlerShowPop(s,stage,stageRect,dt)
- if(s.phase==='approach'&&s.elapsed>=s.path.duration)crawlerSetPhase(s,'sweep',geo)
- else if(s.phase==='sweep'&&s.elapsed>=s.path.duration)crawlerSetPhase(s,'examine',geo)
- else if(s.phase==='examine'&&s.elapsed>=440){
-  s.revealedGeo=geo;crawlerSetPhase(s,'reveal',geo);crawlerReveal(s,geo)
- }else if(s.phase==='reveal'&&s.elapsed>=(s.index===s.plan.targets.length?980:230)){
-  if(s.index===s.plan.targets.length){crawlerComplete();return}
-  geo=crawlerGeometry(s,stage,stageRect,paper)
-  if(!geo){crawlerComplete();return}
-  geo.line.classList.add('scanning');crawlerSetPhase(s,'approach',geo)
+ const speed=Number($('#crawler-speed').value)||1,dt=Math.min(50,Math.max(1,now-(s.last||now-16)))*speed
+ s.last=now;s.clock+=dt;s.flash=Math.max(0,s.flash-dt);s.pulseTime+=dt
+ const stage=$('#crawler-stage'),paper=$('#crawler-paper'),rect=stage.getBoundingClientRect(),w=stage.clientWidth,h=stage.clientHeight
+ if(!w||!h){s.raf=requestAnimationFrame(crawlerFrame);return}
+ if(s.phase==='graph'){
+  s.graphTime+=dt
+  const n=s.network.nodes
+  if(n.length){
+   const morph=crawlerClamp(s.graphTime/650,0,1),time=Math.max(0,(s.graphTime-650)/175),i=Math.floor(time)
+   const step=s.graphWalk[Math.min(i,s.graphWalk.length-1)]
+   let target
+   if(s.graphTime<650)target=spiderGraphPosition(s,n[0],w,h,morph)
+   else if(step&&i<s.graphWalk.length){
+    const a=spiderGraphPosition(s,s.network.byId.get(step.from),w,h,1),b=spiderGraphPosition(s,s.network.byId.get(step.to),w,h,1),t=time-i
+    target={x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t+Math.sin(t*Math.PI)*9}
+   }else target={x:w-42,y:h*.5}
+   const mix=1-Math.exp(-dt/62);s.x+=(target.x-s.x)*mix;s.y+=(target.y-s.y)*mix
+  }
+  crawlerDrawSpider(s,dt,rect,paper,stage,null)
+  if(s.graphTime>=s.graphDuration){spiderHandoff(s);return}
+ }else{
+  if(!s.waypoints||s.viewportWidth!==w||s.viewportHeight!==h){
+   // Rebuild only the not-yet-visited portion after responsive layout changes.
+   spiderDocPath(s,stage,paper,rect)
+  }
+  const points=s.waypoints
+  if(s.segment>=points.length-1){spiderGraphStart(s,stage,paper,rect);s.raf=requestAnimationFrame(crawlerFrame);return}
+  const a=points[s.segment],b=points[s.segment+1]
+  const duration=crawlerClamp(Math.hypot(b.x-a.x,b.y-a.y)*1.25,115,560)
+  s.segmentTime+=dt
+  const t=crawlerClamp(s.segmentTime/duration,0,1),pos=spiderSpline(points,s.segment,t,w)
+  s.x=pos.x;s.y=pos.y
+  const targetScroll=crawlerClamp(s.y-h*.43,0,Math.max(0,paper.scrollHeight-paper.clientHeight))
+  paper.scrollTop+=(targetScroll-paper.scrollTop)*(1-Math.exp(-dt/85))
+  if(t>=1){
+   if(b.mark&&!s.visited.has(b.mark)){
+    const r=s.targetMap.get(b.mark),line=s.elements.get(b.mark),mark=line.querySelector('mark')
+    s.visited.add(b.mark);crawlerReveal(s,{r,line,mark})
+    const next=s.plan.targets.find(r=>!s.visited.has(r.transaction_id))
+    if(next)s.elements.get(next.transaction_id)?.classList.add('scanning')
+   }
+   s.segment++;s.segmentTime=0
+  }
+  crawlerDrawSpider(s,dt,rect,paper,stage,null);crawlerShowPop(s,stage,rect,dt)
  }
  s.raf=requestAnimationFrame(crawlerFrame)
 }
 function openCrawler(){
  if(!data||!data.rows.length)return
- crawlerReset()
- const plan=crawlerPlan(data.rows),dlg=$('#crawler')
- $('#crawler-doc-caption').textContent=$('#filename').textContent+' · '+plan.lines.length+' строк в визуальной выборке'
+ cancelSpiderRun();crawlerReset()
+ const plan=investigationPlan(data),dlg=$('#crawler')
+ $('#crawler-doc-caption').textContent=$('#filename').textContent+' · '+plan.lines.length+' строк в выборке'
  $('#crawler-lines').innerHTML=plan.lines.map(r=>`<div class="crawler-line ${r.risk_score>=70?'crawler-risk-high':r.risk_score>=40?'crawler-risk-medium':'crawler-risk-low'}" data-crawl-id="${esc(r.transaction_id)}"><div class="crawler-line-meta"><span>${esc(r.transaction_id)}</span><span>${esc(displayDate(r.timestamp))}</span></div><span class="crawler-route-text">${esc(r.sender_account)} → ${esc(r.receiver_account)}</span><mark>${money(r.amount)}</mark></div>`).join('')
  $('#crawler-total').textContent=money(plan.highAmount)
  $('#crawler-total-count').textContent=plan.highCount+' из '+plan.total+' операций'
- $('#crawler-caption').textContent=plan.highCount?`Показываем ${plan.targets.length} из ${plan.highCount} операций высокого риска в порядке времени. Остальные доступны в таблице.`:'Высокий риск в файле не найден. Паук показывает примеры операций с текущей оценкой.'
+ $('#crawler-caption').textContent='Паук исследует '+plan.targets.length+' операций из '+plan.total+'. Связи построены по реальным переводам текущего файла.'
  const elements=new Map(Array.from($('#crawler-lines').querySelectorAll('[data-crawl-id]'),el=>[el.dataset.crawlId,el]))
- crawler={plan,dataset:data,elements,index:0,x:72,y:65,phase:null,elapsed:0,path:null,last:0,raf:0,clock:0,done:false,paused:false,flash:0,viewportWidth:0,viewportHeight:0,feet:Array.from({length:10},()=>({})),body:{x:72,y:65,angle:0,gait:0,walk:0,vx:0,vy:0},popMark:null,popTime:0,pulseMark:null,pulseTime:0,revealedGeo:null}
+ const s=crawler={plan,dataset:data,elements,index:0,x:72,y:65,phase:'document',last:0,raf:0,clock:0,done:false,paused:false,flash:0,viewportWidth:0,viewportHeight:0,feet:Array.from({length:10},()=>({})),body:{x:72,y:65,angle:0,gait:0,walk:0,vx:0,vy:0},popMark:null,popTime:0,pulseMark:null,pulseTime:0,network:spiderNetwork(plan.targets),visited:new Set(),targetMap:new Map(plan.targets.map(r=>[r.transaction_id,r])),thread:newThreadId(),abort:new AbortController(),wasBusy:chatBusy,answer:null,partial:null}
+ activeSpider=s
  if(!dlg.open)dlg.showModal()
- $('#crawler-paper').scrollTop=0
- $('#crawler-speed').value='1'
+ $('#crawler-stage').classList.remove('network-stage');$('#spider-graph-label').hidden=true;$('#spider-graph-nodes').innerHTML=''
+ $('#crawler-paper').scrollTop=0;$('#crawler-speed').value='1'
  const cv=$('#crawler-canvas');cv.hidden=false
- const g=cv.getContext('2d')
- if(g)g.clearRect(0,0,cv.width,cv.height)
- crawlerReport()
- if(matchMedia('(prefers-reduced-motion: reduce)').matches||!g){cv.hidden=true;crawlerComplete();return}
- crawler.raf=requestAnimationFrame(crawlerFrame)
+ const g=cv.getContext('2d');if(g)g.clearRect(0,0,cv.width,cv.height)
+ $('#spider-ai-state').textContent='Проверяем подключение к локальной модели';crawlerReport();s.elements.get(plan.targets[0].transaction_id)?.classList.add('scanning')
+ spiderPrepareAnswer(s)
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches||!g){spiderHandoff(s);return}
+ s.raf=requestAnimationFrame(crawlerFrame)
 }
 $('#open-crawler').onclick=openCrawler
 $('#crawler-close').onclick=closeCrawler
 $('#crawler').addEventListener('close',()=>{if(!$('#crawler').open)crawlerReset()})
 $('#crawler-paper').onscroll=()=>{if(crawler?.done)$('#crawler-canvas').hidden=true}
-$('#crawler-skip').onclick=()=>{crawlerComplete();$('#crawler-canvas').hidden=true}
+$('#crawler-skip').onclick=()=>{if(crawler)spiderHandoff(crawler)}
 $('#crawler-restart').onclick=openCrawler
 $('#crawler-pause').onclick=()=>{
  const s=crawler;if(!s||s.done)return
@@ -1377,7 +1620,7 @@ $('#crawler-pdf').onclick=()=>{
 }
 
 async function load(file,source='case'){
- closeCrawler()
+ cancelSpiderRun();closeCrawler()
  const request=++requestId
  ++labelRequest
  closeGuide()
@@ -1389,7 +1632,7 @@ async function load(file,source='case'){
   let csv
   if(file)csv=await file.text()
   else{
-   const url=source==='case'?'/demo.csv':source==='contrast'?'/contrast.csv':'/sample.csv'
+   const url=source==='case'?'/demo.csv':source==='contrast'?'/contrast.csv':source==='investigation'?'/investigation-demo.csv':'/sample.csv'
    const response=await fetch(url,{cache:'no-store'})
    if(!response.ok)throw Error(source==='case'?'Файл кейса не найден. Выберите CSV на компьютере.':'Не удалось открыть учебный пример.')
    csv=await response.text()
@@ -1405,10 +1648,11 @@ async function load(file,source='case'){
   $('#quality-result').classList.add('empty')
   $('#crypto-result').textContent='Загрузите связи для текущего файла.'
   $('#crypto-result').classList.add('empty')
-  $('#filename').textContent=file?.name||(source==='case'?'Файл кейса · transactions.csv':source==='contrast'?'Учебные пары · 26 переводов':'Учебный пример')
+  $('#filename').textContent=file?.name||(source==='case'?'Файл кейса · transactions.csv':source==='contrast'?'Учебные пары · 26 переводов':source==='investigation'?'investigation_demo.csv':'Учебный пример')
   $('#contrast-help').hidden=source==='contrast'
   $('#notice').textContent=''
   render()
+  if(file||source==='investigation'||source==='sample'||source==='case'&&location.hash!=='#overview')openCrawler()
   if(source==='contrast'){
    navigate('quality')
    const check=++labelRequest
@@ -1431,6 +1675,8 @@ async function load(file,source='case'){
 $('#file').onchange=e=>{if(e.target.files[0])load(e.target.files[0]);e.target.value=''}
 $('#choose-file').onclick=$('#replace-data').onclick=()=>$('#file').click()
 $('#demo').onclick=()=>load(null,'sample')
+$('#spider-demo').onclick=()=>load(null,'investigation')
+$('#spider-demo-start').onclick=()=>load(null,'investigation')
 $('#case-data').onclick=()=>load(null,'case')
 $('#clear-data').onclick=async()=>{
  if(!data)return

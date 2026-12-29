@@ -889,3 +889,39 @@ body.large-text .pill{font-size:13px}
 @media(prefers-reduced-motion:reduce){#crawler .crawler-finding,#crawler .crawler-live{animation:none!important}}
 
 .crawler-line.found{background:#fae9ed65}
+
+/* Trace 4: document → transaction web → conversation. */
+#crawler .crawler-document{animation:spider-unfold .42s cubic-bezier(.2,.7,.2,1) both;transform-origin:top center}
+@keyframes spider-unfold{from{opacity:.3;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
+#crawler-paper{transition:opacity .65s ease,filter .65s ease}
+.network-stage{background:radial-gradient(ellipse at 50% 40%,#f2edf9 0%,#e8e3ed 65%,#e0dce5 100%)}
+.network-stage #crawler-paper{opacity:.09;filter:blur(1.4px);pointer-events:none}
+#spider-graph-label{position:absolute;left:14px;top:12px;background:#fcf9ffdb;color:#534368;border:1px solid #d1c5e2;border-radius:8px;padding:5px 9px;font-size:11px;font-weight:650;z-index:4;pointer-events:none}
+#spider-graph-label[hidden]{display:none}
+#spider-graph-nodes{position:absolute;inset:0;z-index:3;pointer-events:none}
+.spider-node{position:absolute;transform:translate(-50%,11px);background:#faf7fded;color:#443653;border:1px solid #b8a9d0;border-radius:6px;font-size:10px;line-height:1.25;font-weight:650;padding:3px 5px;white-space:nowrap;max-width:126px;overflow:hidden;text-overflow:ellipsis;box-shadow:0 1px 5px #493b621a}
+.spider-node.high{background:#fff0f3;color:#793b50;border-color:#d99faf}
+.spider-node.medium{background:#fff4df;color:#77541d;border-color:#c9a96e}
+#crawler[data-phase="graph"] .crawler-live{animation:crawler-sensor .8s ease-in-out infinite}
+#crawler[data-phase="graph"] .crawler-report-title b{color:var(--accent)}
+.spider-weave .chat-model{position:relative}
+.spider-weave .chat-text{animation:spider-write .9s cubic-bezier(.23,.72,.3,1) both}
+.spider-weave .chat-model::before{content:"";position:absolute;inset:24px 0 0;pointer-events:none;background:repeating-linear-gradient(0deg,transparent 0 19px,var(--accent) 20px,transparent 21px 24px);opacity:0;animation:spider-thread-write .9s ease-out both;transform-origin:left}
+@keyframes spider-write{0%{clip-path:inset(0 100% 0 0);opacity:.2}45%{opacity:.8}100%{clip-path:inset(0);opacity:1}}
+@keyframes spider-thread-write{0%{transform:scaleX(0);opacity:.4}55%{transform:scaleX(1);opacity:.2}100%{opacity:0}}
+@media(max-width:480px){.spider-node{font-size:8px;padding:2px 4px;max-width:86px}#spider-graph-label{font-size:10px}}
+@media(prefers-reduced-motion:reduce){#crawler .crawler-document,.spider-weave .chat-text,.spider-weave .chat-model::before{animation:none}#crawler-paper{transition:none}}
+#spider-ai-state{font-size:11px;color:var(--accent);line-height:1.35}
+.spider-chat-summary{display:grid;gap:4px;margin:8px 0}
+.spider-chat-summary small{color:var(--muted);font-size:11px}
+.spider-chat-graph{height:clamp(220px,32vh,340px);position:relative;overflow:hidden;border-radius:12px;border:1px solid var(--line);background:radial-gradient(ellipse,#f7f2fd,#e6e1ec)}
+#spider-chat-canvas,#spider-chat-nodes{position:absolute;inset:0;width:100%;height:100%}
+#spider-chat-nodes{pointer-events:none}
+#spider-chat-nodes .spider-node{pointer-events:auto;cursor:pointer;font-weight:650}
+.spider-chat-actions{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.spider-weave-glyph{width:35px;height:36px;position:absolute;top:19px;left:0;z-index:3;pointer-events:none;animation:spider-glyph-run .95s cubic-bezier(.24,.72,.33,1) both}
+.spider-weave-glyph b{position:absolute;left:10px;top:14px;width:23px;height:9px;border-radius:3px;background:linear-gradient(90deg,#24212f 0 24%,#b5a0ef 24% 30%,#24212f 30% 39%,#b5a0ef 39% 45%,#24212f 45% 54%,#b5a0ef 54% 60%,#24212f 60% 82%,#f36b78 82% 92%,#24212f 92%);box-shadow:0 1px 3px #0005}
+.spider-weave-glyph i{position:absolute;left:20px;top:18px;width:20px;height:10px;border-top:1px solid #66547e;border-right:1px solid #66547e;transform-origin:0 0;transform:rotate(calc(var(--leg)*36deg + 10deg));animation:spider-leg-twitch .14s ease-in-out infinite alternate;animation-delay:calc(var(--leg)*-19ms)}
+@keyframes spider-leg-twitch{to{transform:rotate(calc(var(--leg)*36deg + 20deg))}}
+@keyframes spider-glyph-run{0%{left:0;opacity:.9}70%{opacity:1}100%{left:calc(100% - 34px);opacity:0}}
+@media(prefers-reduced-motion:reduce){.spider-weave-glyph{display:none}}

@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 
 from analysis_engine import analyse
+from investigation import investigation_preview
 
 BASE = Path(__file__).resolve().parent
 
@@ -18,6 +19,7 @@ def build(output, *, sample=False):
     source = BASE / 'examples/transactions_synthetic.csv' if is_sample else case
     label = 'Автономный снимок · Учебный пример' if is_sample else 'Автономный снимок · Файл кейса'
     data = analyse(source.read_text(encoding='utf-8-sig'))
+    data['investigation_preview'] = investigation_preview(data)
     payload = json.dumps(data, ensure_ascii=False).replace('<', r'\u003c')
     html = (BASE/'static/index.html').read_text()
     css = (BASE/'static/style.css').read_text()
@@ -27,7 +29,7 @@ def build(output, *, sample=False):
     js = 'const snapshotStorage={getItem(){},setItem(){}};\n'+js+f"""
 data = {payload}
 $('#filename').textContent={json.dumps(label, ensure_ascii=False)}
-document.querySelectorAll('#replace-data,#clear-data,[data-view="crypto"],[data-view="quality"]').forEach(el=>el.remove())
+document.querySelectorAll('#replace-data,#clear-data,#spider-demo,#spider-demo-start,[data-view="crypto"],[data-view="quality"]').forEach(el=>el.remove())
 $('#notice').textContent='Автономный просмотр. Для загрузки других файлов и языковой модели запустите сервер.'
 offlineSnapshot=true
 paintAssistantStatus()
