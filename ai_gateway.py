@@ -1,6 +1,6 @@
-"""Authenticated, loopback-only Trace AI gateway. Expose only via private Tailscale Serve.
+"""Authenticated, loopback-only Fraudlytics AI gateway. Expose only via private Tailscale Serve.
 
-The gateway receives bounded, pseudonymised context from a trusted Trace peer.
+The gateway receives bounded, pseudonymised context from a trusted Fraudlytics peer.
 It does not read local CSV, serve files, provide tools, or proxy arbitrary Ollama requests.
 """
 import json
@@ -97,7 +97,7 @@ def generate(payload):
             'model':model,'truncated':reply.get('done_reason')=='length'}
 
 class GatewayHandler(BaseHTTPRequestHandler):
-    server_version='TraceAI'
+    server_version='FraudlyticsAI'
     sys_version=''
     def setup(self):
         super().setup()
@@ -185,7 +185,7 @@ if __name__=='__main__':
     port=int(os.environ.get('TRACE_AI_PORT','8765'))
     if not 1024<=port<=65535: raise SystemExit('Invalid API port')
     server=GatewayServer(('127.0.0.1',port),GatewayHandler,key)
-    print('Trace AI: http://127.0.0.1:'+str(port),flush=True)
+    print('Fraudlytics AI: http://127.0.0.1:'+str(port),flush=True)
     print('Private API key (share only with your teammate): '+key,flush=True)
     print('Run Tailscale Serve for this port, never Funnel. Ctrl+C revokes key.',flush=True)
     try: server.serve_forever()

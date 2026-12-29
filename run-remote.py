@@ -1,4 +1,4 @@
-"""Start the local Trace website with a teammate's private Trace AI API."""
+"""Start the local Fraudlytics website with a teammate's private Fraudlytics AI API."""
 import getpass
 import os
 import sys
@@ -7,7 +7,7 @@ from remote_ai import validate_config, status
 
 if __name__=='__main__':
     try:
-        url,key=validate_config(input('Private Trace AI HTTPS URL: ').strip(),getpass.getpass('Trace AI key: ').strip())
+        url,key=validate_config(input('Private Fraudlytics AI HTTPS URL: ').strip(),getpass.getpass('Fraudlytics AI key: ').strip())
     except (ValueError,KeyboardInterrupt,EOFError) as exc:
         raise SystemExit(str(exc) or 'Cancelled') from None
     os.environ.update(TRACE_LLM_PROVIDER='remote',TRACE_REMOTE_AI_URL=url,TRACE_REMOTE_AI_KEY=key)

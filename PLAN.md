@@ -1,4 +1,4 @@
-# Trace Lite · план выпуска и защиты
+# Fraudlytics · план выпуска и защиты
 
 Срез на 28 декабря 2026 года. [Запуск и критерии](README.md) · [Видео и PDF](SUBMISSION.md) · [Пример разбора ошибок](examples/contrast/README.md)
 

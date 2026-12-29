@@ -1,2 +1,2 @@
-# Python 3.9+; TRACE Lite uses only the Python standard library.
+# Python 3.9+; Fraudlytics uses only the Python standard library.
 # No third-party Python packages are required to run or test the application.

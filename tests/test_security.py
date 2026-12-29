@@ -114,7 +114,12 @@ class Security(unittest.TestCase):
         h.end_headers=lambda: None
         h.path='/?utm_source=chatgpt.com';h.do_GET()
         self.assertEqual(responses[-1],200)
-        self.assertIn(b'TRACE',h.wfile.getvalue())
+        self.assertIn(b'Fraudlytics',h.wfile.getvalue())
+        h.wfile=io.BytesIO()
+        h.path='/fraudlytics-icon.webp';h.do_GET()
+        self.assertEqual(responses[-1],200)
+        self.assertTrue(h.wfile.getvalue().startswith(b'RIFF'))
+        self.assertEqual(h.wfile.getvalue()[8:12],b'WEBP')
         h.path='/unknown?file=transactions.csv';h.do_GET()
         self.assertEqual(responses[-1],404)
     def test_dense_network_budget(self):

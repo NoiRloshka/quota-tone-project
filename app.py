@@ -300,7 +300,7 @@ def chat_context(result, request):
         facts['primary_chain_count']=primary['chain_count']
     return clean_question,facts,ref_map
 
-CHAT_INSTRUCTIONS=('Ты русскоязычный помощник банковского аналитика TRACE. Отвечай именно на вопрос, простыми словами, '
+CHAT_INSTRUCTIONS=('Ты русскоязычный помощник банковского аналитика Fraudlytics. Отвечай именно на вопрос, простыми словами, '
     'обычно до 120 слов. Сначала ответ, затем конкретные проверяемые основания, затем следующий шаг если уместно. '
     'Используй только факты из текущего JSON. Eчисло — ссылка на операцию, Aчисло — ссылка на счёт; '
     'используй эти псевдонимы дословно, чтобы интерфейс открыл исходные данные. '
@@ -316,7 +316,7 @@ CHAT_INSTRUCTIONS=('Ты русскоязычный помощник банко�
 
 def local_chat(result,request,emit=None):
     provider=llm_provider()
-    if provider not in ('ollama','remote'): raise ValueError('Свободный чат доступен только в Ollama или Trace AI.')
+    if provider not in ('ollama','remote'): raise ValueError('Свободный чат доступен только в Ollama или Fraudlytics AI.')
     thread=request.get('thread')
     if not isinstance(thread,str) or not re.fullmatch(r'[A-Za-z0-9_-]{8,80}',thread):
         raise ValueError('Некорректный диалог. Начните новый чат.')
@@ -352,7 +352,7 @@ def local_chat(result,request,emit=None):
     return {'text':answer,'model':model,'refs':refs,'truncated':truncated}
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = 'Trace'
+    server_version = 'Fraudlytics'
     sys_version = ''
     def setup(self):
         super().setup()
@@ -376,7 +376,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if not self.allowed():
-            self.respond(403,{'error':'Запрос разрешён только с локального адреса Trace'}); return
+            self.respond(403,{'error':'Запрос разрешён только с локального адреса Fraudlytics'}); return
         # Accept harmless browser-added query parameters; paths remain allowlisted.
         route=self.path.partition('?')[0]
         if route=='/source.json':
@@ -385,6 +385,7 @@ class Handler(BaseHTTPRequestHandler):
             status=assistant_status()
             self.respond(200, dict(status,chat_supported=True)); return
         paths={'/model_evaluation.json':('model_evaluation.json','application/json; charset=utf-8'),'/sample.csv':('examples/transactions_synthetic.csv','text/csv; charset=utf-8'),'/':('static/index.html','text/html; charset=utf-8'),'/style.css':('static/style.css','text/css; charset=utf-8'),'/app.js':('static/app.js','text/javascript; charset=utf-8'),'/demo.csv':('transactions.csv','text/csv; charset=utf-8')}
+        paths['/fraudlytics-icon.webp']=('static/fraudlytics-icon.webp','image/webp')
         paths['/investigation-demo.csv']=('examples/spider/investigation_demo.csv','text/csv; charset=utf-8')
         paths['/contrast.csv']=('examples/contrast/operations.csv','text/csv; charset=utf-8')
         paths['/contrast-labels.csv']=('examples/contrast/labels.csv','text/csv; charset=utf-8')
@@ -399,7 +400,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if not self.allowed():
-            self.respond(403,{'error':'Запрос разрешён только с локального адреса Trace'}); return
+            self.respond(403,{'error':'Запрос разрешён только с локального адреса Fraudlytics'}); return
         if self.path not in ('/analyse','/crypto','/metrics','/assistant','/chat','/chat-stream','/clear','/chat-clear'):
             self.respond(404,{'error':'Команда не найдена'}); return
         if self.headers.get_content_type()!='application/json' or self.headers.get('Transfer-Encoding'):

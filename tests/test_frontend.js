@@ -145,6 +145,9 @@ paintAssistantStatus()
 if(!$('#assistant-status').textContent.includes('Ошибка ИИ')||$('#assistant-help').hidden)fail('offline help hidden')
 assistantStatus=oldStatus;paintAssistantStatus()
 const markup=sourceFile('static/index.html')
+if(!markup.includes('<title>Fraudlytics')||!markup.includes('<span>Fraudlytics</span>')||!markup.includes('href="/fraudlytics-icon.webp"')||!markup.includes('src="/fraudlytics-icon.webp"'))fail('missing current brand or brand icon')
+if(markup.includes('<title>TRACE')||markup.includes('<span>Trace</span>'))fail('old brand remains in UI')
+
 for(const removed of ['id="export-main"','Операции по приоритету проверки','Задавайте вопросы по операциям, счетам и расследованиям.','От выбранного счёта к связанным переводам.','Счета, операции и расследования, которые вы отметили.','Локально на вашем компьютере. Ответ — черновик, не решение.']){
  if(markup.includes(removed))fail('redundant interface copy remains')
 }

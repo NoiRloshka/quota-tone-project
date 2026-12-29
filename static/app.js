@@ -525,7 +525,7 @@ async function sendChat(question){
  if(!question&&refs.length)question='Объясни добавленные данные и причины риска.'
  if(!question)return
  if(question.length>1200){$('#chat-hint').textContent='Вопрос должен быть не длиннее 1200 символов.';return}
- if(chatReady()&&assistantStatus.provider==='remote'&&!confirm('Отправить вопрос, до 10 операций с псевдонимами, суммы, признаки и два предыдущих обмена сообщениями на Trace AI ('+(assistantStatus.host||'Mac участника')+')? Не вводите личные данные. Исходный CSV и карта ID не передаются.'))return
+ if(chatReady()&&assistantStatus.provider==='remote'&&!confirm('Отправить вопрос, до 10 операций с псевдонимами, суммы, признаки и два предыдущих обмена сообщениями на Fraudlytics AI ('+(assistantStatus.host||'Mac участника')+')? Не вводите личные данные. Исходный CSV и карта ID не передаются.'))return
  const snapshot=data,thread=chatThread
  chatRefs=refs
  const context=$('#assistant-context').textContent||'Выбранный счёт'
@@ -631,11 +631,11 @@ $('#show-model').onclick=async()=>{
   const response=await fetch('/model_evaluation.json',{cache:'no-store'})
   if(!response.ok)throw Error('Отчёт эксперимента не найден. Запустите python3 model_experiment.py.')
   const m=await response.json(),pct=x=>(100*x).toFixed(1)+'%'
-  const entries=[['Trace 3.0',m.test_v3],['Trace 3.1',m.test_baseline],['Регрессия',m.test_challenger]]
+  const entries=[['Fraudlytics 3.0',m.test_v3],['Fraudlytics 3.1',m.test_baseline],['Регрессия',m.test_challenger]]
   $('#model-result').innerHTML=`<p>Тест на ${m.test_rows} искусственных операциях. Обучение на ${m.train_rows}, настройка на ${m.validation_rows}.</p>
    <div class="table-wrap"><table><thead><tr><th>Метод</th><th>Точность</th><th>Полнота</th><th>F1</th><th>Ложные тревоги</th><th>Пропуски</th></tr></thead>
    <tbody>${entries.map(([label,r])=>`<tr><td>${label}</td><td>${pct(r.precision)}</td><td>${pct(r.recall)}</td><td>${pct(r.f1)}</td><td>${r.fp}</td><td>${r.fn}</td></tr>`).join('')}</tbody></table></div>
-   <p>Выгрузка использует прежний алгоритм Trace 3.1. У эксперимента своя разметка. Качество на файле организаторов определяет жюри.</p>`
+   <p>Выгрузка использует прежний алгоритм Fraudlytics 3.1. У эксперимента своя разметка. Качество на файле организаторов определяет жюри.</p>`
  }catch(e){$('#model-result').textContent=e.message}
 }
 
@@ -877,7 +877,7 @@ function renderQueue(){
 $('#queue-export').onclick=()=>{
  const entries=queueEntries()
  if(!entries.length)return
- save('trace-review.csv','\ufeffтип,идентификатор,название,статус,заметка,балл_риска\n'+entries.map(e=>[e.kind,e.kind==='case'?Number(e.id)+1:e.id,e.title,e.status,e.note,e.score].map(csvCell).join(',')).join('\n')+'\n')
+ save('fraudlytics-review.csv','\ufeffтип,идентификатор,название,статус,заметка,балл_риска\n'+entries.map(e=>[e.kind,e.kind==='case'?Number(e.id)+1:e.id,e.title,e.status,e.note,e.score].map(csvCell).join(',')).join('\n')+'\n')
 }
 function nextReviewStep(r,investigations){
  if(investigations.some(x=>x.c.title==='Возврат по кругу'))return 'Уточните основание возврата денег исходному отправителю.'
@@ -1097,7 +1097,7 @@ function renderCase(){
  $('#case-print').onclick=()=>printSheet(c.transactions.map(id=>lookup.get(id)),`Расследование ${activeCase+1} · ${c.title}`,caseNotes.get(activeCase),c.kind?[]:c.accounts,c.reason)
 }
 function printSheet(rows,title,state,accounts=[],description=''){
- $('#print-sheet').innerHTML=`<h1>Trace · ${esc(title)}</h1><p>Учебные данные. Приоритет проверки; решение принимает аналитик.</p>
+ $('#print-sheet').innerHTML=`<h1>Fraudlytics · ${esc(title)}</h1><p>Учебные данные. Приоритет проверки; решение принимает аналитик.</p>
  ${description?`<p>${esc(description)}</p>`:accounts.length?`<div class="print-route">${accounts.map((id,i)=>`<span>${esc(id)}</span>${rows[i]?`<small> → ${money(rows[i].amount)} → </small>`:''}`).join('')}</div>`:`<svg viewBox="0 0 850 540" width="100%">${$('#graph').innerHTML}</svg>`}
  ${state?`<p>Статус: ${esc(state.status)}</p><p>Заметка: ${esc(state.note)}</p>`:''}
  <table><thead><tr><th>Операция</th><th>Дата</th><th>Направление</th><th>Сумма</th><th>Баллы и основания</th></tr></thead>
@@ -1147,7 +1147,7 @@ document.addEventListener('click',e=>{if(!e.target.closest('.network-search-wrap
 // In-line guidance: no modal overlay, no automatic scrolling during ordinary use.
 let guideIndex=-1,guideTarget=null
 const guideSteps=[
- {view:'overview',target:'#next-action',title:'Начните с главного',text:'Здесь Trace предлагает первый шаг проверки. Сумма и число операций высокого риска рассчитаны из загруженного файла.'},
+ {view:'overview',target:'#next-action',title:'Начните с главного',text:'Здесь Fraudlytics предлагает первый шаг проверки. Сумма и число операций высокого риска рассчитаны из загруженного файла.'},
  {view:'transactions',target:'.toolbar',title:'Найдите нужную операцию',text:'Фильтр показывает риск, поиск находит ID, дату или счёт. Нажмите строку, чтобы открыть причины.'},
  {view:'routes',target:'#route-select',title:'Проследите переводы',text:'Выберите маршрут и нажмите «Воспроизвести». На каждом шаге видны сумма, счёт и время.'},
  {view:'network',target:'.graph-controls',title:'Изучите связи',text:'Выберите счёт и глубину. Стрелки ведут от отправителя к получателю; на них можно нажать.'},
@@ -1502,7 +1502,7 @@ function crawlerShowPop(s,stage,stageRect,dt){
  el.style.opacity=String(opacity)
  el.style.transform=`translate(-50%,-100%) translateY(${-6*t}px) scale(${.60+.40*bounce})`
 }
-// Trace 4: the same evidence drives the document, the network and the assistant.
+// Fraudlytics 4: the same evidence drives the document, the network and the assistant.
 function investigationPlan(dataset){
  const old=crawlerPlan(dataset.rows,10),byId=new Map(dataset.rows.map(r=>[r.transaction_id,r]))
  const supplied=(dataset.investigation_preview?.transaction_ids||[]).map(id=>byId.get(id)).filter(Boolean)
