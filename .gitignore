@@ -15,3 +15,6 @@ __pycache__/
 /ghost.html
 /contrast-results.csv
 .venv/
+
+# Reproducible synthetic datasets are generated automatically at launch.
+/examples/spider/*.csv
