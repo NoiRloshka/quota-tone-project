@@ -39,7 +39,7 @@ Mac должен быть включён, не спать, иметь связь
 2. Скачайте ветку с обновлённым кодом (GitHub → Code → Download ZIP) или выполните:
 
    ```bash
-   git clone --branch trace-3.1-code https://github.com/NoiRloshka/quota-tone-project.git
+   git clone --branch main https://github.com/NoiRloshka/quota-tone-project.git
    cd quota-tone-project
    ```
 
