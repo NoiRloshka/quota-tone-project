@@ -40,10 +40,10 @@ def valid_context(payload):
            or not isinstance(x['draft'],str) or len(x['draft'])>6000 for x in h):
         return False
     allowed={'scope','primary_context','max_primary_risk','primary_operation_count','mentioned',
-             'accounts','transactions','sample_limit','dataset_summary','investigation','primary_chain_count'}
+             'accounts','transactions','sample_limit','dataset_summary','investigation','primary_chain_count','sample_cases'}
     required={'scope','primary_context','max_primary_risk','primary_operation_count','mentioned',
               'accounts','transactions','sample_limit','dataset_summary'}
-    if not required<=set(f)<=allowed or f['scope'] not in ('account','transaction','investigation'):
+    if not required<=set(f)<=allowed or f['scope'] not in ('account','transaction','investigation','dataset'):
         return False
     def bounded_list(k,n):
         return isinstance(f[k],list) and len(f[k])<=n
@@ -51,6 +51,18 @@ def valid_context(payload):
         return False
     if not isinstance(f['dataset_summary'],dict) or f['sample_limit']!=10:
         return False
+    if 'sample_cases' in f:
+        cases=f['sample_cases']
+        if f['scope']!='dataset' or not isinstance(cases,list) or len(cases)>3:
+            return False
+        aliases={r.get('id') for r in f['transactions'] if isinstance(r,dict) and isinstance(r.get('id'),str)}
+        for case in cases:
+            if not isinstance(case,dict) or set(case)!={'title','operation_count','evidence'}:
+                return False
+            if not isinstance(case['title'],str) or len(case['title'])>120 or type(case['operation_count']) is not int or not 1<=case['operation_count']<=10000:
+                return False
+            if not isinstance(case['evidence'],list) or len(case['evidence'])>10 or any(not isinstance(i,str) or i not in aliases for i in case['evidence']):
+                return False
     for row in f['transactions']:
         if not isinstance(row,dict) or set(row)!={'id','from','to','amount_kzt','risk_score','seconds_from_first','reasons','signals'}:
             return False
