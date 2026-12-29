@@ -58,6 +58,17 @@ const pathStart=crawlerAt(motion,0),pathEnd=crawlerAt(motion,800)
 if(pathStart.x!==34||pathStart.y!==70||pathEnd.x!==280||pathEnd.y!==410)fail('crawler motion endpoints')
 for(let t=0;t<=800;t+=8){const p=crawlerAt(motion,t);if(!Number.isFinite(p.x+p.y)||p.x<18||p.x>372)fail('crawler trajectory out of viewport')}
 if(crawlerEase(0)!==0||crawlerEase(1)!==1||crawlerEase(.01)>.001||crawlerEase(.99)<.999)fail('crawler easing produces jumps')
+const ghostFeet=Array.from({length:10},()=>({}))
+crawlerStepFeet(ghostFeet,120,180,0,0,0,16,1,0)
+const planted=ghostFeet.map(f=>[f.x,f.y])
+crawlerStepFeet(ghostFeet,122,181,0,0,0,16,1,0)
+if(JSON.stringify(planted)!==JSON.stringify(ghostFeet.map(f=>[f.x,f.y])))fail('crawler resting feet slide')
+for(let i=0;i<60;i++){
+ crawlerStepFeet(ghostFeet,122+i*6,181+i*2,.4,.4,.12,16,1,0)
+ if(ghostFeet.filter(f=>f.t<1).length>4||ghostFeet.some(f=>!Number.isFinite(f.x+f.y+f.lift)||f.t<0||f.t>1))fail('crawler grounded step invalid')
+}
+if(!ghostFeet.some((f,i)=>Math.hypot(f.x-planted[i][0],f.y-planted[i][1])>50))fail('crawler steps did not follow body')
+
 
 const noHigh=crawlerPlan(data.rows.map(r=>({...r,risk_score:20})))
 if(noHigh.highCount!==0||noHigh.highAmount!==0||noHigh.targets.length>6||noHigh.targets.some(r=>r.risk_score>=70))fail('crawler false positive on clean data')

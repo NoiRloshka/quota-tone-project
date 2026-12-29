@@ -1133,10 +1133,10 @@ function crawlerSetPhase(s,name,geo){
  const from={x:s.x,y:s.y}
  if(name==='approach'){
   const distance=Math.hypot(geo.start.x-from.x,geo.start.y-from.y)
-  s.path=crawlerTrajectory(from,geo.start,s.index%2?-38:32,geo.w,crawlerClamp(420+distance*.69,500,1300))
+  s.path=crawlerTrajectory(from,geo.start,s.index%2?-38:32,geo.w,crawlerClamp(110+distance*1.95,520,1800))
  }else if(name==='sweep'){
   const distance=Math.hypot(geo.rest.x-from.x,geo.rest.y-from.y)
-  s.path=crawlerTrajectory(from,geo.rest,s.index%2?-12:17,geo.w,crawlerClamp(320+distance*.68,430,830))
+  s.path=crawlerTrajectory(from,geo.rest,s.index%2?-12:17,geo.w,crawlerClamp(120+distance*1.95,450,1250))
  }else s.path=null
  $('#crawler-state').textContent=crawlerPhaseName(s)
  $('#crawler').dataset.phase=name
@@ -1153,6 +1153,34 @@ function crawlerReveal(s,geo){
  }
  s.index++
  crawlerReport()
+}
+// Ghost's stylized mechanical crawler has ten long, grounded legs.
+// Each foot is planted in document coordinates until its next step.
+function crawlerStepFeet(feet,x,y,angle,vx,vy,dt,size,inspect){
+ const count=feet.length,reach=23*size,grid=28*size,targets=[]
+ for(let k=0;k<count;k++){
+  const f=feet[k],side=k<5?-1:1,ray=angle-Math.PI/2+side*(.35+(k%5)*.58)
+  const radius=(62+(k*17%5)*11)*size
+  const hx=x+Math.cos(ray)*radius+crawlerClamp(vx*86,-57*size,57*size)+(k%5===0?Math.sin(angle)*7*inspect:0)
+  const hy=y+Math.sin(ray)*radius+crawlerClamp(vy*86,-57*size,57*size)-(k%5===0?Math.cos(angle)*7*inspect:0)
+  if(f.x===undefined){Object.assign(f,{x:hx,y:hy,t:1,lift:0})}
+  if(f.t<1){
+   f.t=Math.min(1,f.t+dt/f.duration)
+   const u=crawlerEase(f.t)
+   f.x=f.fx+(f.tx-f.fx)*u;f.y=f.fy+(f.ty-f.fy)*u
+   f.lift=Math.sin(Math.PI*f.t)*13*size
+  }
+  targets.push({k,hx,hy,stretch:Math.hypot(hx-f.x,hy-f.y)})
+ }
+ let busy=feet.filter(f=>f.t<1).length
+ // Limit the number of simultaneously lifted feet. Replant the most stretched
+ // legs first, on the original Ghost-like horizontal text grid.
+ for(const {k,hx,hy,stretch} of targets.sort((a,b)=>b.stretch-a.stretch)){
+  const f=feet[k]
+  if(busy>=4||f.t<1||stretch<reach)continue
+  Object.assign(f,{fx:f.x,fy:f.y,tx:hx,ty:Math.round((hy-9*size)/grid)*grid+9*size,t:0,duration:crawlerClamp(132-Math.hypot(vx,vy)*68-stretch*.12,66,132),lift:0})
+  busy++
+ }
 }
 function crawlerDrawSpider(s,dt,stageRect,paper,stage,geo){
  const cv=$('#crawler-canvas'),w=stage.clientWidth,h=stage.clientHeight,dpr=Math.min(window.devicePixelRatio||1,2)
@@ -1175,7 +1203,7 @@ function crawlerDrawSpider(s,dt,stageRect,paper,stage,geo){
  const angle=body.angle,bob=Math.sin(body.gait*4*Math.PI)*1.4*body.walk+Math.sin(s.clock/480)*.6
  // The web is drawn behind the robot, with a little traveling bead of light
  // along the most recent detected link. No added nodes or fake findings.
- const recent=s.plan.targets.slice(Math.max(0,s.index-4),s.index).filter(r=>r.risk_score>=70)
+ const recent=s.plan.targets.slice(Math.max(0,s.index-6),s.index).filter(r=>r.risk_score>=70)
  for(let i=0;i<recent.length;i++){
   const mark=s.elements.get(recent[i].transaction_id)?.querySelector('mark');if(!mark)continue
   const p=crawlerPoint(mark,stageRect,stage)
@@ -1213,44 +1241,43 @@ function crawlerDrawSpider(s,dt,stageRect,paper,stage,geo){
   }
   g.restore()
  }
- // Alternating tetrapod gait: the four pairs use opposite half-cycles.
- // A smooth swing arc, limited stride and separately articulated knees keep
- // the feet spread around the body even during a sharp turn.
- g.save();g.translate(x,y+bob);g.rotate(angle);g.scale(size,size)
- const anchors=[[29,-40],[46,-22],[48,14],[33,38]]
+ // Restore Ghost's distinctive silhouette: elongated black sensor module,
+ // red status light, three violet slots, and ten long articulated feet.
  const inspecting=s.phase==='examine'?Math.sin(Math.PI*crawlerClamp(s.elapsed/440,0,1)):0
- for(let i=0;i<8;i++){
-  const side=i<4?-1:1,k=i%4
-  const phase=((body.gait+(k%2)*.5+(side===1?.5:0)+k*.035)%1+1)%1
-  const stance=.63,sw=phase<stance?0:(phase-stance)/(1-stance)
-  const stride=29*body.walk
-  const step=phase<stance?stride*(.5-phase/stance):stride*(-.5+crawlerEase(sw))
-  const lift=phase<stance?0:Math.sin(sw*Math.PI)*10*body.walk
-  const [rx,ry]=anchors[k],hx=side*(k===0?4.7:6.5),hy=-9+k*7
-  const ex0=side*(rx+(k===0?inspecting*3:0)),ey0=ry-step-lift*.6-(k===0?inspecting*9:0)
-  const f=s.feet[i],mix=1-Math.exp(-dt/25)
-  f.x=f.x===undefined?ex0:f.x+(ex0-f.x)*mix;f.y=f.y===undefined?ey0:f.y+(ey0-f.y)*mix
-  const ex=f.x,ey=f.y
-  const jx=hx+(ex-hx)*.51+side*(6+lift*.12),jy=hy+(ey-hy)*.46-6-lift*.45
-  const j2x=jx+(ex-jx)*.60,j2y=jy+(ey-jy)*.54-2
-  const leg=(offX,offY)=>{g.beginPath();g.moveTo(hx+offX,hy+offY);g.lineTo(jx+offX,jy+offY);g.lineTo(j2x+offX,j2y+offY);g.lineTo(ex+offX,ey+offY);g.stroke()}
-  g.lineCap='round';g.lineJoin='round';g.strokeStyle='rgba(36,29,47,.13)';g.lineWidth=4.2;leg(1.4,2.2)
-  g.strokeStyle='#2a2434';g.lineWidth=2.1;g.beginPath();g.moveTo(hx,hy);g.lineTo(jx,jy);g.stroke()
-  g.lineWidth=1.5;g.beginPath();g.moveTo(jx,jy);g.lineTo(j2x,j2y);g.lineTo(ex,ey);g.stroke()
-  g.fillStyle='#67557c';g.beginPath();g.arc(jx,jy,1.8,0,Math.PI*2);g.fill()
-  g.fillStyle='#30263d';g.beginPath();g.arc(ex,ey,1.1,0,Math.PI*2);g.fill()
+ const velMix=1-Math.exp(-dt/65)
+ body.vx+=(crawlerClamp(dx/Math.max(1,dt),-1.1,1.1)-body.vx)*velMix
+ body.vy+=(crawlerClamp(dy/Math.max(1,dt),-1.1,1.1)-body.vy)*velMix
+ crawlerStepFeet(s.feet,x,s.y,angle,body.vx,body.vy,dt,size,inspecting)
+ // The delicate lattice between feet echoes the original Ghost animation.
+ g.lineWidth=.65;g.strokeStyle='rgba(60,55,80,.19)'
+ for(let k=0;k<10;k+=2){
+  const a=s.feet[k],b=s.feet[(k+3)%10]
+  g.beginPath();g.moveTo(a.x,a.y-paper.scrollTop-a.lift);g.lineTo(b.x,b.y-paper.scrollTop-b.lift);g.stroke()
  }
- const shell=g.createRadialGradient(-4,-3,3,1,5,21);shell.addColorStop(0,'#5e466f');shell.addColorStop(.55,'#30273e');shell.addColorStop(1,'#17131e')
- g.shadowColor='#21152c66';g.shadowBlur=8;g.shadowOffsetY=3
- g.fillStyle=shell;g.beginPath();g.ellipse(0,6,10,14,0,0,Math.PI*2);g.fill()
- g.beginPath();g.ellipse(0,-10,8,8.4,0,0,Math.PI*2);g.fill()
+ for(let k=0;k<10;k++){
+  const f=s.feet[k],ex=f.x,ey=f.y-paper.scrollTop-f.lift,by=y+bob
+  const dx=ex-x,dy=ey-by,len=Math.hypot(dx,dy)||1
+  const bend=(k<5?1:-1)*Math.max(8*size,45*size-len*.3)
+  const jx=(x+ex)/2-dy/len*bend,jy=(by+ey)/2+dx/len*bend-12*size
+  const j2x=(jx+ex)/2,j2y=(jy+ey)/2-9*size
+  g.lineCap='round';g.lineJoin='round'
+  g.strokeStyle='rgba(35,32,44,.10)';g.lineWidth=3.7*size
+  g.beginPath();g.moveTo(x+1,by+2);g.lineTo(jx+1,jy+2);g.lineTo(j2x+1,j2y+2);g.lineTo(ex+1,ey+2);g.stroke()
+  g.strokeStyle='#23202c';g.lineWidth=2.2*size;g.beginPath();g.moveTo(x,by);g.lineTo(jx,jy);g.stroke()
+  g.lineWidth=1.1*size;g.beginPath();g.moveTo(jx,jy);g.lineTo(j2x,j2y);g.lineTo(ex,ey);g.stroke()
+  g.fillStyle='#292534'
+  for(const [px,py,r] of [[jx,jy,2.1],[ex,ey,1.6]]){g.beginPath();g.arc(px,py,r*size,0,Math.PI*2);g.fill()}
+ }
+ g.save();g.translate(x,y+bob);g.rotate(angle);g.scale(size,size)
+ const shell=g.createLinearGradient(-7,0,7,0);shell.addColorStop(0,'#111016');shell.addColorStop(.48,'#38323f');shell.addColorStop(1,'#111016')
+ g.shadowColor='#21152c55';g.shadowBlur=6;g.shadowOffsetY=2
+ g.fillStyle=shell;g.beginPath();g.roundRect(-7,-17,14,36,4);g.fill()
  g.shadowBlur=0;g.shadowOffsetY=0
- g.strokeStyle='#8e71ba';g.lineWidth=1.2;g.beginPath();g.ellipse(0,6,6.7,10,0,0,Math.PI*2);g.stroke()
- g.fillStyle='#cab3ff';g.fillRect(-2,2,4,2);g.fillRect(-2,8,4,2)
- const blink=s.clock%2700<90?.52:1
- g.fillStyle=s.flash>0?'#ff7799':'#e2caff';g.shadowColor=g.fillStyle;g.shadowBlur=4+inspecting*5
- for(const side of [-1,1]){g.beginPath();g.ellipse(side*3,-12.5,1.8,1.8*blink,0,0,Math.PI*2);g.fill()}
- g.shadowBlur=0;g.restore()
+ g.strokeStyle='#38313f';g.lineWidth=.8;g.beginPath();g.roundRect(-6.6,-16.6,13.2,35.2,3.7);g.stroke()
+ g.fillStyle=s.flash>0?'#ff8ba1':'#ff5c57';g.shadowColor='#ff5c57';g.shadowBlur=3+inspecting*5+(s.flash>0?4:0)
+ g.beginPath();g.arc(0,-11,2.4,0,Math.PI*2);g.fill();g.shadowBlur=0
+ for(let k=0;k<3;k++){g.fillStyle=s.flash>0?'#dacbff':'#ab9ff2';g.fillRect(-3,-2+k*6,6,2)}
+ g.restore()
 }
 function crawlerShowPop(s,stage,stageRect,dt){
  if(!s.popMark)return
@@ -1276,6 +1303,7 @@ function crawlerFrame(now){
  // A resize during replay starts a fresh motion segment in the new layout.
  if(s.viewportWidth!==geo.w||s.viewportHeight!==geo.h){
   s.viewportWidth=geo.w;s.viewportHeight=geo.h
+  s.feet=Array.from({length:10},()=>({}))
   if(s.phase!=='reveal'){geo.line.classList.add('scanning');s.x=crawlerClamp(s.x,24,Math.max(24,geo.w-24));s.y=crawlerClamp(s.y,paper.scrollTop+25,paper.scrollTop+geo.h-25);crawlerSetPhase(s,'approach',geo)}
  }
  if(!s.phase){geo.line.classList.add('scanning');crawlerSetPhase(s,'approach',geo)}
@@ -1313,7 +1341,7 @@ function openCrawler(){
  $('#crawler-total-count').textContent=plan.highCount+' из '+plan.total+' операций'
  $('#crawler-caption').textContent=plan.highCount?`Показываем ${plan.targets.length} из ${plan.highCount} операций высокого риска в порядке времени. Остальные доступны в таблице.`:'Высокий риск в файле не найден. Паук показывает примеры операций с текущей оценкой.'
  const elements=new Map(Array.from($('#crawler-lines').querySelectorAll('[data-crawl-id]'),el=>[el.dataset.crawlId,el]))
- crawler={plan,dataset:data,elements,index:0,x:42,y:65,phase:null,elapsed:0,path:null,last:0,raf:0,clock:0,done:false,paused:false,flash:0,viewportWidth:0,viewportHeight:0,feet:Array.from({length:8},()=>({})),body:{x:42,y:65,angle:0,gait:0,walk:0},popMark:null,popTime:0,pulseMark:null,pulseTime:0,revealedGeo:null}
+ crawler={plan,dataset:data,elements,index:0,x:72,y:65,phase:null,elapsed:0,path:null,last:0,raf:0,clock:0,done:false,paused:false,flash:0,viewportWidth:0,viewportHeight:0,feet:Array.from({length:10},()=>({})),body:{x:72,y:65,angle:0,gait:0,walk:0,vx:0,vy:0},popMark:null,popTime:0,pulseMark:null,pulseTime:0,revealedGeo:null}
  if(!dlg.open)dlg.showModal()
  $('#crawler-paper').scrollTop=0
  $('#crawler-speed').value='1'
