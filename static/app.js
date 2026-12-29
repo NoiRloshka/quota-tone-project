@@ -259,8 +259,9 @@ function newThreadId(){return 'trace-'+Date.now()+'-'+Math.random().toString(36)
 function chatReady(){return !offlineSnapshot&&['ollama','remote'].includes(assistantStatus.provider)&&assistantStatus.ready&&assistantStatus.chat_supported===true}
 function paintAssistantStatus(){
  const s=assistantStatus
- const label=offlineSnapshot?'ИИ доступен в серверной версии':s.provider==='remote'?(s.ready?'Trace AI · '+s.model+' · удалённо':'Trace AI не подключён'):s.provider==='openai'?(s.ready?'OpenAI · облачный режим':'OpenAI не настроен'):s.ready?'Ollama · '+s.model:s.reason==='model_missing'?'Модель '+s.model+' не загружена':'Ollama не подключён'
- $('#assistant-status').textContent=chatReady()?label:s.reason==='generation_failed'?'Ошибка Ollama · сводки по правилам':'Без модели · ответы по правилам'
+ // Connection information only: technical provider/model names are not part
+ // of the conversation. Keep an honest distinction when no LLM is available.
+ $('#assistant-status').textContent=chatReady()?(s.provider==='remote'?'Удалённый ИИ подключён':'ИИ подключён'):s.reason==='generation_failed'?'Ошибка ИИ':'Сводки без ИИ'
  $('#assistant-status').classList.toggle('connected',chatReady())
  $('#ai-summary').disabled=!s.ready||assistantBusy||offlineSnapshot||s.provider==='remote'
  $('#assistant-help').hidden=s.ready||offlineSnapshot||['openai','remote'].includes(s.provider)
@@ -269,7 +270,10 @@ function paintAssistantStatus(){
  const canCancel=chatBusy&&!!chatPresentation
  $('#chat-new').disabled=chatBusy&&!canCancel
  $('#chat-new').textContent=canCancel?'Отменить ответ':'Новый чат'
- $('#chat-hint').textContent=chatBusy?(chatPresentation?.shown?'Ответ появляется по мере готовности…':'Готовим ответ…'):chatReady()?(s.provider==='remote'?'Удалённо: вопрос и выборка фактов отправятся на Mac участника. Ответ — черновик.':'Локально на вашем компьютере. Ответ — черновик, не решение.'):'Доступны локальные сводки и подсказки без ИИ. Для свободного диалога '+(offlineSnapshot?'запустите Trace с Ollama.':s.provider==='remote'?'подключите Trace AI.':'подключите Ollama.')
+ // The message itself already shows generation progress. Leave the composer
+ // footer empty unless there is a relevant warning or validation message.
+ $('#chat-hint').textContent=!chatBusy&&chatReady()&&s.provider==='remote'?'Запросы отправляются на компьютер участника.':''
+
 }
 async function refreshAssistantStatus(){
  if(offlineSnapshot)return
@@ -344,6 +348,7 @@ function addMention(kind,id){
  $('#mention-picker').hidden=true;mentionFromText=false;renderAttachments();$('#chat-input').focus()
 }
 function renderAttachments(){
+ $('#chat-hint').textContent=!chatBusy&&chatReady()&&assistantStatus.provider==='remote'?'Запросы отправляются на компьютер участника.':''
  $('#chat-attachments').innerHTML=chatRefs.map((x,i)=>`<div class="attachment"><button type="button" class="attachment-link" ${x.kind==='transaction'?'data-tx':'data-acc'}="${esc(x.id)}">${x.kind==='transaction'?'Операция':'Счёт'} ${esc(x.id)}</button><button type="button" class="attachment-remove" data-remove-ref="${i}" aria-label="Убрать ${esc(x.id)}">×</button></div>`).join('')
 }
 function typedRefs(question){
@@ -372,7 +377,7 @@ function revealUnits(text,complete=false){
 }
 function revealHTML(text,m){return m.error?esc(text):chatAnswerHTML(text,m.refs)}
 function chatSource(m){
- return m.error?'Не удалось получить ответ':m.local?'Локальная сводка · без ИИ':m.model?'ИИ · '+m.model+' · черновик':'Ожидаем ответ…'
+ return m.error?'Не удалось получить ответ':m.local?'Сводка без ИИ':''
 }
 function chatProgress(m){
  return m.stopped?'Ответ остановлен':m.finished?'Ответ готов':m.waiting?'Модель занята · ждём…':!m.text?'Готовит ответ…':m.spiderReply?'Плетёт ответ…':'Пишет ответ…'
@@ -380,7 +385,7 @@ function chatProgress(m){
 function renderChat(){
  const log=$('#chat-log')
  if(!chatMessages.length){
-  log.innerHTML='<div class="chat-empty"><span class="chat-avatar">✦</span><h2>Что хотите выяснить?</h2><p>Спросите о риске, причинах и переводах. Добавьте другие операции или счета через @, чтобы сравнить их.</p></div>'
+  log.innerHTML='<div class="chat-empty"><span class="chat-avatar">✦</span><h2>Что хотите выяснить?</h2></div>'
  }else log.innerHTML=chatMessages.map(m=>m.role==='user'?`<div class="chat-turn user-turn"><div class="chat-user"><div class="chat-text">${esc(m.text)}</div>${m.refs?.length?`<div class="chat-turn-refs">${m.refs.map(x=>`<button type="button" class="chat-citation" ${x.kind==='transaction'?'data-tx':'data-acc'}="${esc(x.id)}">${esc(x.id)}</button>`).join('')}</div>`:''}<small>${esc(m.context||'')}</small></div></div>`:`<div class="chat-turn model-turn ${m.spiderReply?'woven-turn':''}" data-reveal-id="${m.id||''}">${m.spiderReply?'<div class="weave-avatar"><canvas class="weave-ghost" width="176" height="164" aria-hidden="true"></canvas></div><canvas class="weave-silk" aria-hidden="true"></canvas>':'<span class="chat-avatar">✦</span>'}<div class="chat-model"><small class="chat-source">${esc(chatSource(m))}</small><div class="chat-progress" role="status" ${!m.id||m.finished&&!m.stopped?'hidden':''}>${esc(chatProgress(m))}</div><div class="chat-text ${m.id&&!m.finished?'revealing':''}" ${m.id&&!m.finished?'aria-live="off"':''}>${revealHTML(m.id?m.shown:m.text,m)}</div><small class="chat-limit" ${!m.truncated||!m.finished?'hidden':''}>Ответ достиг лимита длины. Можно задать уточняющий вопрос.</small></div></div>`).join('')
  if(chatBusy&&!chatPresentation)log.insertAdjacentHTML('beforeend','<div class="chat-turn model-turn"><span class="chat-avatar">✦</span><div class="ai-loading"><span class="loading-dot"></span>Готовлю ответ…</div></div>')
  $('#chat-starters').hidden=chatMessages.length>0
@@ -563,6 +568,7 @@ $('#mention-close').onclick=()=>{$('#mention-picker').hidden=true;mentionFromTex
 $('#mention-search').oninput=renderMentions
 $('#mention-search').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();const first=$('#mention-results').querySelector('.mention-option');if(first)addMention(first.dataset.mentionKind,first.dataset.mentionId)}else if(e.key==='Escape')$('#mention-close').click()}
 $('#chat-input').oninput=()=>{
+ if(!chatBusy)$('#chat-hint').textContent=chatReady()&&assistantStatus.provider==='remote'?'Запросы отправляются на компьютер участника.':''
  const match=$('#chat-input').value.match(/(?:^|\s)@([A-Za-z0-9_.:-]*)$/)
  if(match)openMentions(match[1],true)
  else if(mentionFromText){$('#mention-picker').hidden=true;mentionFromText=false}
@@ -1039,7 +1045,6 @@ function render(){
  $('#next-text').textContent=recommended?(recommended.kind?recommended.reason:`${recommended.transactions.length} переводов связаны по времени и суммам. Проверьте путь денег.`):data.stats.high?`${data.stats.high} операций с высоким приоритетом проверки.`:'Высокий риск не найден. При необходимости изучите остальные операции.'
  $('#next-case').textContent=best>=0?'Начать расследование →':'Посмотреть операции →'
  $('#next-case').onclick=()=>{if(best>=0){activeCase=best;navigate('routes')}else{ resetTableFilters();$('#filter').value=data.stats.high?'high':'all';$('#search').value='';page=0;renderRows();navigate('transactions')}}
- $('#export-main').onclick=()=>$('#download').click()
  navigate('overview')
 }
 let activeCase=0,caseNotes=new Map()
@@ -1146,7 +1151,7 @@ const guideSteps=[
  {view:'transactions',target:'.toolbar',title:'Найдите нужную операцию',text:'Фильтр показывает риск, поиск находит ID, дату или счёт. Нажмите строку, чтобы открыть причины.'},
  {view:'routes',target:'#route-select',title:'Проследите переводы',text:'Выберите маршрут и нажмите «Воспроизвести». На каждом шаге видны сумма, счёт и время.'},
  {view:'network',target:'.graph-controls',title:'Изучите связи',text:'Выберите счёт и глубину. Стрелки ведут от отправителя к получателю; на них можно нажать.'},
- {view:'overview',target:'#export-main',title:'Сохраните оценки',text:'Скачайте results.csv со всеми операциями и оценками. Это тот же результат, который виден в таблице.'}
+ {view:'transactions',target:'#download',title:'Сохраните оценки',text:'Скачайте results.csv со всеми операциями и оценками. Это тот же результат, который виден в таблице.'}
 ]
 function closeGuide(){
  if(guideTarget)guideTarget.classList.remove('guided')
