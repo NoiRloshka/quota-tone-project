@@ -131,6 +131,24 @@ for(const fragment of fragments){
 shown+=revealUnits(buffer.slice(shown.length),true).join('')
 if(shown!==buffer||shown!=='Проверьте E12:  перевод \\n\\nи счёт A7.')fail('word reveal corrupted final response')
 if(revealUnits('E1',false).length||revealUnits('E12 ',false)[0]!=='E12 '||revealUnits('последнее',true)[0]!=='последнее')fail('word boundary handling')
+// Keep functional warnings while removing model/debug labels and redundant copy.
+const oldStatus=assistantStatus
+assistantStatus={provider:'ollama',ready:true,chat_supported:true,model:'qwen3:4b-instruct'}
+paintAssistantStatus()
+if($('#assistant-status').textContent!=='ИИ подключён'||$('#chat-hint').textContent!=='')fail('local model technical copy visible')
+if(chatSource({model:'qwen3:4b-instruct'})!==''||chatSource({local:true})!=='Сводка без ИИ'||!chatSource({error:true}))fail('assistant message source labelling')
+assistantStatus={provider:'remote',ready:true,chat_supported:true,model:'example'}
+paintAssistantStatus()
+if(!$('#assistant-status').textContent.includes('Удалённый')||!$('#chat-hint').textContent.includes('компьютер участника'))fail('remote consent mode not indicated')
+assistantStatus={provider:'ollama',ready:false,reason:'generation_failed'}
+paintAssistantStatus()
+if(!$('#assistant-status').textContent.includes('Ошибка ИИ')||$('#assistant-help').hidden)fail('offline help hidden')
+assistantStatus=oldStatus;paintAssistantStatus()
+const markup=sourceFile('static/index.html')
+for(const removed of ['id="export-main"','Операции по приоритету проверки','Задавайте вопросы по операциям, счетам и расследованиям.','От выбранного счёта к связанным переводам.','Счета, операции и расследования, которые вы отметили.','Локально на вашем компьютере. Ответ — черновик, не решение.']){
+ if(markup.includes(removed))fail('redundant interface copy remains')
+}
+if(!markup.includes('id="download"')||!guideSteps.some(s=>s.view==='transactions'&&s.target==='#download'))fail('export or guide lost')
 if(!relevant().rows.every(r=>r.sender_account===acc||r.receiver_account===acc))fail('incorrect account rows')
 $('#summary').onclick()
 if(!$('#summary-result').innerHTML.includes('Локальная сводка'))fail('missing summary')
