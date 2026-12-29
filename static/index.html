@@ -16,7 +16,6 @@
 <main><header class="topbar"><b id="breadcrumb">Главная</b><div class="top-actions">
 <span id="filename">Нет данных</span>
 <button id="help" class="text-link" title="Показать короткое руководство">Помощь</button>
-<button id="export-main" class="text-link">Результаты ↓</button>
 <button class="outline" id="replace-data">Загрузить CSV</button>
 <button class="text-link" id="clear-data">Очистить</button>
 <button id="theme" aria-label="Переключить тему"></button></div></header>
@@ -78,19 +77,19 @@
  </div>
  <div class="crawler-controls"><button id="crawler-pause" class="outline" type="button">Пауза</button><label class="crawler-speed" id="crawler-speed-wrap">Скорость <select id="crawler-speed"><option value="0.75">0,75×</option><option value="1" selected>1×</option><option value="1.75">1,75×</option><option value="3">3×</option></select></label><button id="crawler-skip" class="text-link" type="button">Перейти к ИИ</button><button id="crawler-restart" class="outline" type="button" hidden>Повторить</button><button id="crawler-pdf" class="outline" type="button" hidden>Отчёт PDF</button><button id="crawler-results" class="primary" type="button" hidden>Все результаты →</button></div>
 </dialog>
-<dialog id="detail"></dialog><section id="transactions" class="view"><div class="page-title"><div><h1>Риски</h1><p>Операции по приоритету проверки</p></div><button id="download" class="outline">↓ Скачать results.csv</button></div><div class="toolbar"><input id="search" placeholder="Поиск по номеру операции, счёту или дате" aria-label="Поиск по номеру операции, счёту или дате"><select id="filter" aria-label="Фильтр риска"><option value="all">Все уровни риска</option><option value="high">Высокий: 70–100</option><option value="medium">Средний: 40–69</option><option value="low">Низкий: 0–39</option></select><label class="sort-field"><span class="sr-only">Сортировать операции</span><select id="tx-sort"><option value="risk">Сначала высокий риск</option><option value="recent">Сначала новые</option><option value="amount">Сначала крупные</option><option value="unusual">По необычности модели</option></select></label><span id="count" aria-live="polite">Нет данных</span></div><div class="risk-filters" aria-label="Фильтр по уровню риска"><button data-risk-filter="all" aria-pressed="true">Все</button><button data-risk-filter="high" aria-pressed="false">Высокий</button><button data-risk-filter="medium" aria-pressed="false">Средний</button><button data-risk-filter="low" aria-pressed="false">Низкий</button></div><details id="extra-filters" class="filter-panel"><summary>Дополнительные фильтры <span id="filter-count" hidden></span></summary>
+<dialog id="detail"></dialog><section id="transactions" class="view"><div class="page-title"><div><h1>Риски</h1></div><button id="download" class="outline">↓ Скачать results.csv</button></div><div class="toolbar"><input id="search" placeholder="Поиск по номеру операции, счёту или дате" aria-label="Поиск по номеру операции, счёту или дате"><select id="filter" aria-label="Фильтр риска"><option value="all">Все уровни риска</option><option value="high">Высокий: 70–100</option><option value="medium">Средний: 40–69</option><option value="low">Низкий: 0–39</option></select><label class="sort-field"><span class="sr-only">Сортировать операции</span><select id="tx-sort"><option value="risk">Сначала высокий риск</option><option value="recent">Сначала новые</option><option value="amount">Сначала крупные</option><option value="unusual">По необычности модели</option></select></label><span id="count" aria-live="polite">Нет данных</span></div><div class="risk-filters" aria-label="Фильтр по уровню риска"><button data-risk-filter="all" aria-pressed="true">Все</button><button data-risk-filter="high" aria-pressed="false">Высокий</button><button data-risk-filter="medium" aria-pressed="false">Средний</button><button data-risk-filter="low" aria-pressed="false">Низкий</button></div><details id="extra-filters" class="filter-panel"><summary>Дополнительные фильтры <span id="filter-count" hidden></span></summary>
 <div class="filter-grid"><label>Канал<select id="tx-channel"><option value="">Все каналы</option></select></label><label>Город<select id="tx-city"><option value="">Все города</option></select></label><label>Время по файлу<select id="tx-hour"><option value="">Любое время</option></select></label><label>Сумма<select id="tx-min"><option value="0">Любая сумма</option><option value="100000">От 100 000 ₸</option><option value="500000">От 500 000 ₸</option><option value="1000000">От 1 000 000 ₸</option></select></label>
 <label>Статус проверки<select id="tx-review-filter"><option value="">Все статусы</option><option value="new">Не просмотрено</option><option value="pending">На проверке</option><option value="clarify">Требует уточнения</option><option value="explained">Объяснено</option></select></label>
 <label class="graph-toggle"><input id="tx-full" type="checkbox"> Показать все поля CSV</label><button id="reset-filters" class="text-link" type="button">Сбросить фильтры</button></div></details>
 <div class="table-wrap" id="transaction-table"><table><thead><tr><th>Операция</th><th>Отправитель → получатель</th><th>Дата</th><th>Сумма</th><th>Риск</th><th>Основная причина</th><th class="raw-fields">Канал, город, возраст счёта</th></tr></thead><tbody id="rows"></tbody></table><div id="table-empty" class="empty">Загрузите файл, чтобы увидеть операции.</div></div><div id="pagination" class="pagination"></div></section>
 <section id="queue" class="view">
-<div class="page-title"><div><h1>На проверке</h1><p>Счета, операции и расследования, которые вы отметили.</p></div><button class="outline" id="queue-export">Скачать заметки CSV</button></div>
+<div class="page-title"><div><h1>На проверке</h1></div><button class="outline" id="queue-export">Скачать заметки CSV</button></div>
 <div id="queue-summary" class="queue-summary"></div>
 <div id="queue-items"></div>
 <p class="footnote">Заметки остаются в текущем окне и сбрасываются при смене файла. Скачайте их перед закрытием. Они не меняют баллы риска и не отправляются ИИ.</p>
 </section>
 <section id="network" class="view">
-<div class="page-title"><div><h1>Карта связей</h1><p>От выбранного счёта к связанным переводам.</p></div></div>
+<div class="page-title"><div><h1>Карта связей</h1></div></div>
 <div class="graph-controls">
  <div class="network-search-wrap"><label for="network-search">Счёт</label><input id="network-search" type="search" placeholder="Номер счёта" autocomplete="off" aria-label="Поиск счёта"><div id="network-suggestions" class="network-suggestions" hidden></div><select id="account" aria-label="Выбранный счёт" hidden></select></div>
  <label>Связи <select id="depth"><option value="1">Прямые (1 шаг)</option><option value="2">Через посредника (2 шага)</option></select></label>
@@ -108,9 +107,9 @@
 <p class="footnote">Граф показывает связи в загруженном файле. Наличие связи не означает нарушения.</p><details id="community-list" class="panel"></details>
 </section>
 <section id="assistant" class="view">
- <div class="page-title chat-title"><div><h1>ИИ-ассистент</h1><p>Задавайте вопросы по операциям, счетам и расследованиям.</p></div><button id="chat-new" class="outline">Новый чат</button></div>
+ <div class="page-title chat-title"><div><h1>ИИ-ассистент</h1></div><button id="chat-new" class="outline">Новый чат</button></div>
  <div class="assistant-page"><section id="assistant-panel" class="assistant-panel">
- <div class="assistant-head"><div id="assistant-status" class="ai-status" role="status">Проверка подключения…</div><button id="refresh-ai" class="text-link" title="Проверить подключение">Проверить подключение</button></div>
+ <div class="assistant-head"><div id="assistant-status" class="ai-status" role="status">Проверка подключения…</div><button id="refresh-ai" class="text-link" title="Проверить подключение к ИИ" aria-label="Проверить подключение к ИИ">Проверить</button></div>
  <select id="assistant-account" hidden aria-label="Счёт для анализа"></select>
  <details class="chat-current" id="chat-current"><summary><span>Контекст:</span> <b id="assistant-context">Выбранный счёт</b></summary><div id="assistant-evidence" class="assistant-evidence"></div><button class="outline" id="assistant-map">Карта связей</button><button id="summary" class="text-link">Сводка без ИИ</button><div id="summary-result" class="summary" aria-live="polite"></div></details>
  <details id="assistant-help"><summary>Как подключить локальную модель</summary><p>Установите Ollama и запустите Trace из папки проекта:</p><code>bash run-local.sh</code><p>Модель загрузится при первом запуске. Для обновлённого чата сервер нужно перезапустить.</p></details>
@@ -120,7 +119,7 @@
  <div id="mention-picker" class="mention-picker" hidden><div class="panel-heading"><b>Добавить операцию или счёт</b><button class="text-link" id="mention-close" type="button">Закрыть</button></div><input id="mention-search" type="search" autocomplete="off" placeholder="ID, номер счёта или сумма" aria-label="Поиск операции или счёта"><div id="mention-results" class="mention-results"></div></div>
  <label class="sr-only" for="chat-input">Ваш вопрос</label><textarea id="chat-input" maxlength="1200" rows="2" placeholder="Напишите вопрос. Введите @, чтобы упомянуть операцию или счёт." aria-label="Ваш вопрос"></textarea>
  <div class="composer-actions"><button class="outline" type="button" id="mention-add">@ Добавить данные</button><button id="chat-send" class="primary" type="submit" disabled>Отправить</button></div>
- <p id="chat-hint" class="chat-hint" role="status">Локально на вашем компьютере. Ответ — черновик, не решение.</p>
+ <p id="chat-hint" class="chat-hint" role="status"></p>
  </form>
  <div class="legacy-ai" hidden><button id="ai-summary" class="primary" disabled>Разобрать с ИИ</button></div>
  </section></div>
