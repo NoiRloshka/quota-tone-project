@@ -1,12 +1,17 @@
-# Local case files, private previews and runtime settings
+# Official input and data-bearing local snapshots must stay private.
 /transactions.csv
 /Trace.html
-/ghost.html
-/contrast-results.csv
+/Trace-demo.html
+# Local draft for the contest submission (team information, screenshots).
+/JURY_DRAFT.md
+/output/
+# Credentials and local runtime artifacts.
 .env
 .env.*
-!.env.example
 __pycache__/
 *.py[cod]
 .DS_Store
+
+/ghost.html
+/contrast-results.csv
 .venv/

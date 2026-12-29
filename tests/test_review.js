@@ -1,6 +1,6 @@
 // Quality panel checks. Run with Node from the project root.
 // node tests/test_review.js
-const source = require('node:fs').readFileSync('static/app.js','utf8')
+const source = typeof readFile==='function'?readFile('static/app.js'):require('node:fs').readFileSync('static/app.js','utf8')
 const start = source.indexOf('function reviewAt(')
 const end = source.indexOf('let labelRequest=', start)
 if(start<0 || end<start) throw Error('Review functions missing')
@@ -25,9 +25,11 @@ check(reviewAt([['x',80,0]],70).recall===null,'no positives')
 check(reviewAt([['x',20,0]],70).f1===null,'undefined F1')
 renderReview({review:rows,labeled:6,total:8})
 check($('#review-links').innerHTML.includes('data-review="e"'),'missing link')
+check($('#review-summary').innerHTML.includes('Матрица ошибок') && $('#review-summary').innerHTML.includes('Ложные тревоги'),'missing visual error matrix')
+check($('#review-summary').innerHTML.includes('33,3%'),'displayed precision')
 check($('#quality-result').innerHTML.includes('6 из 8'),'partial labels')
 $('#review-threshold').value='40'
 $('#review-threshold').onchange()
 check($('#review-summary').innerHTML.includes('отобрано <b>5</b>'),'threshold change')
 check(JSON.stringify(rows)===original,'scores mutated')
-console.log('Review checks passed')
+;(typeof print==='function'?print:console.log)('Review checks passed')
