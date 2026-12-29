@@ -348,7 +348,6 @@ main{min-width:0}
 #overview{padding-top:4px}
 #overview .overview-head{display:flex;justify-content:space-between;align-items:center;gap:14px;margin-bottom:14px}
 #dataset-caption{font-size:12px}
-#export-main{font-size:13px;white-space:nowrap}
 h1{font:700 30px/1.22 system-ui;letter-spacing:-1.1px}
 h2{font:650 19px/1.35 system-ui;letter-spacing:-.4px}
 .page-title{margin-bottom:24px}
@@ -502,7 +501,6 @@ body{transition:none;background-color:var(--bg);color:var(--text)}
 .shell{background-color:var(--bg);color:var(--text)}
 body.dark .shell{background-color:#0b0b0f;color:#f4f2f9}
 body.dark h1,body.dark h2{color:inherit}
-body:not(.ready) #export-main{display:none}
 .topbar{max-width:1120px;min-height:44px;padding-block:4px}
 .content{padding-top:14px}
 #overview{max-width:700px}
@@ -789,20 +787,20 @@ body.large-text .pill{font-size:13px}
 }
 /* Keep the question composer in the first viewport when the conversation is empty. */
 .chat-title{margin-bottom:14px}
-.chat-log:has(.chat-empty){min-height:135px;padding:4px 1px}
-.chat-empty{min-height:124px;padding:9px 8px 16px;gap:7px}
+.chat-log:has(.chat-empty){min-height:105px;padding:4px 1px}
+.chat-empty{min-height:100px;padding:9px 8px 16px;gap:7px}
 .chat-empty .chat-avatar{width:37px;height:37px;font-size:22px}
 .chat-starters{padding-bottom:10px}
 #chat-input{min-height:60px}
 @media(max-width:760px){
- .top-actions{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:7px;align-items:center;justify-content:stretch}
- #filename{grid-column:1/4;grid-row:1;max-width:100%;overflow-wrap:anywhere}
- #theme{grid-column:4;grid-row:1;justify-self:end}
- #help,#export-main,#replace-data,#clear-data{grid-row:2;justify-self:start;font-size:11px;white-space:nowrap}
+ .top-actions{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:7px;align-items:center;justify-content:stretch}
+ #filename{grid-column:1/3;grid-row:1;max-width:100%;overflow-wrap:anywhere}
+ #theme{grid-column:3;grid-row:1;justify-self:end}
+ #help,#replace-data,#clear-data{grid-row:2;justify-self:start;font-size:11px;white-space:nowrap}
  #replace-data{padding:9px 10px;justify-self:center}
  #clear-data{justify-self:end}
  body:not(.ready) #help{grid-row:1;grid-column:1}
- .chat-empty{min-height:124px}
+ .chat-empty{min-height:100px}
  .overview-quick>.outline{padding:8px 10px;flex:1 1 auto;font-size:12px}
  .overview-quick{gap:6px}
 }
@@ -939,3 +937,8 @@ body.large-text .pill{font-size:13px}
 @keyframes silk-to-ink{0%{transform:scaleX(.1);opacity:1}40%{transform:scaleX(1);opacity:.85}100%{transform:scaleX(1);opacity:0}}
 @media(max-width:480px){.woven-turn{gap:7px}.weave-avatar{width:58px;height:62px;border-radius:13px}.weave-ghost{width:66px;height:62px}.woven-turn .chat-model{min-width:0}}
 @media(prefers-reduced-motion:reduce){#crawler.crawler-handoff,#crawler.crawler-handoff::backdrop,.assistant-arrive,.woven-word,.woven-turn .woven-word,.woven-turn .woven-word::after,.chat-progress::before{animation:none!important}.weave-silk,.woven-turn .woven-word::after{display:none}}
+
+/* No empty labels or reserved footer space in the conversation. */
+.chat-source:empty,.chat-hint:empty{display:none}
+#assistant .ai-status{font-size:12px;min-height:20px}
+.assistant-head{margin-bottom:10px}
