@@ -47,6 +47,7 @@
 </div>
 <p class="risk-note">Оценка помогает определить приоритет проверки, но не доказывает нарушение.</p>
 <div id="risk-distribution" class="risk-distribution" aria-label="Распределение операций по риску"></div>
+<button id="open-crawler" class="crawler-entry" type="button"><span class="crawler-entry-icon" aria-hidden="true"><span></span></span><span class="crawler-entry-copy"><b>Паук-аналитик</b><small>Визуальный обзор найденных операций</small></span><span class="crawler-entry-play" aria-hidden="true">▶</span></button>
 <div class="overview-quick"><button class="outline" id="recent-risk" title="Последние операции высокого риска">Последние риски</button><button class="outline" data-go="queue">Моя проверка <span id="queue-preview-count" hidden></span></button></div>
 <form class="account-search" id="account-search-form"><label class="sr-only" for="account-query">Найти счёт или операцию</label><input id="account-query" placeholder="Искать счёт или операцию" autocomplete="off"><button class="primary" type="submit">Найти</button></form>
 <div id="featured"></div></div>
@@ -56,6 +57,27 @@
 <details id="data-check"><summary>Сведения о файле</summary><div id="data-check-content"></div></details>
 </section>
 <section id="routes" class="view"><h1>Расследования</h1><p>Выберите случай, чтобы проверить движение средств.</p><div id="route-list"></div><div id="case-workspace"></div></section>
+<dialog id="crawler" aria-labelledby="crawler-title">
+ <div class="crawler-head"><div><h2 id="crawler-title">Паук-аналитик</h2><p>Визуализация уже рассчитанных рисков</p></div><button id="crawler-close" class="outline" aria-label="Закрыть визуальный анализ" title="Закрыть">×</button></div>
+ <div class="crawler-grid">
+  <div class="crawler-stage" id="crawler-stage">
+   <div class="crawler-paper" id="crawler-paper" tabindex="0" aria-label="Показанные строки документа">
+    <div class="crawler-document"><header class="crawler-doc-head"><span>TRACE</span><b>Выписка операций</b><small id="crawler-doc-caption"></small></header><div id="crawler-lines"></div><div class="crawler-paper-end"></div></div>
+   </div>
+   <canvas id="crawler-canvas" aria-hidden="true"></canvas>
+   <div class="crawler-pop" id="crawler-pop" hidden aria-hidden="true"></div>
+  </div>
+  <aside class="crawler-report">
+   <div class="crawler-report-title"><span class="crawler-live" aria-hidden="true"></span><b id="crawler-state">Обзор операций</b></div>
+   <p id="crawler-caption"></p>
+   <div class="crawler-total"><small>Высокий риск во всём файле</small><strong id="crawler-total">—</strong><span id="crawler-total-count">—</span></div>
+   <div class="crawler-progress"><span id="crawler-progress-label" role="status" aria-live="polite"></span><progress id="crawler-progress" max="1" value="0"></progress></div>
+   <div id="crawler-findings" class="crawler-findings" aria-label="Показанные операции"></div>
+   <p class="crawler-disclaimer">Подсветка показывает готовую оценку Trace, а не доказательство нарушения.</p>
+  </aside>
+ </div>
+ <div class="crawler-controls"><button id="crawler-pause" class="outline" type="button">Пауза</button><label class="crawler-speed" id="crawler-speed-wrap">Скорость <select id="crawler-speed"><option value="0.75">0,75×</option><option value="1" selected>1×</option><option value="1.75">1,75×</option><option value="3">3×</option></select></label><button id="crawler-skip" class="text-link" type="button">К итогам</button><button id="crawler-restart" class="outline" type="button" hidden>Повторить</button><button id="crawler-pdf" class="outline" type="button" hidden>Отчёт PDF</button><button id="crawler-results" class="primary" type="button" hidden>Все результаты →</button></div>
+</dialog>
 <dialog id="detail"></dialog><section id="transactions" class="view"><div class="page-title"><div><h1>Риски</h1><p>Операции по приоритету проверки</p></div><button id="download" class="outline">↓ Скачать results.csv</button></div><div class="toolbar"><input id="search" placeholder="Поиск по номеру операции, счёту или дате" aria-label="Поиск по номеру операции, счёту или дате"><select id="filter" aria-label="Фильтр риска"><option value="all">Все уровни риска</option><option value="high">Высокий: 70–100</option><option value="medium">Средний: 40–69</option><option value="low">Низкий: 0–39</option></select><label class="sort-field"><span class="sr-only">Сортировать операции</span><select id="tx-sort"><option value="risk">Сначала высокий риск</option><option value="recent">Сначала новые</option><option value="amount">Сначала крупные</option><option value="unusual">По необычности модели</option></select></label><span id="count" aria-live="polite">Нет данных</span></div><div class="risk-filters" aria-label="Фильтр по уровню риска"><button data-risk-filter="all" aria-pressed="true">Все</button><button data-risk-filter="high" aria-pressed="false">Высокий</button><button data-risk-filter="medium" aria-pressed="false">Средний</button><button data-risk-filter="low" aria-pressed="false">Низкий</button></div><details id="extra-filters" class="filter-panel"><summary>Дополнительные фильтры <span id="filter-count" hidden></span></summary>
 <div class="filter-grid"><label>Канал<select id="tx-channel"><option value="">Все каналы</option></select></label><label>Город<select id="tx-city"><option value="">Все города</option></select></label><label>Время по файлу<select id="tx-hour"><option value="">Любое время</option></select></label><label>Сумма<select id="tx-min"><option value="0">Любая сумма</option><option value="100000">От 100 000 ₸</option><option value="500000">От 500 000 ₸</option><option value="1000000">От 1 000 000 ₸</option></select></label>
 <label>Статус проверки<select id="tx-review-filter"><option value="">Все статусы</option><option value="new">Не просмотрено</option><option value="pending">На проверке</option><option value="clarify">Требует уточнения</option><option value="explained">Объяснено</option></select></label>
