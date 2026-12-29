@@ -47,6 +47,16 @@ if(!$('#assistant-evidence').innerHTML.includes(data.accounts[acc].risk_score+'/
 const firstTx=data.rows[0].transaction_id
 // Ghost integration: filters combine without changing model output.
 const beforeScores=JSON.stringify(data.rows.map(r=>[r.transaction_id,r.risk_score]))
+const plan=crawlerPlan(data.rows)
+const high=data.rows.filter(r=>r.risk_score>=70)
+if(plan.highCount!==high.length||plan.highAmount!==high.reduce((n,r)=>n+r.amount,0)||plan.total!==data.rows.length)fail('crawler full totals')
+if(plan.targets.length>12||new Set(plan.targets.map(r=>r.transaction_id)).size!==plan.targets.length||plan.lines.length>36)fail('crawler unbounded or duplicated selection')
+if(plan.targets.some(r=>!plan.lines.includes(r)||!data.rows.includes(r)||(high.length&&r.risk_score<70)))fail('crawler target not grounded in original risk')
+if(plan.targets.some((r,i)=>i&&r.timestamp<plan.targets[i-1].timestamp))fail('crawler chronology')
+const noHigh=crawlerPlan(data.rows.map(r=>({...r,risk_score:20})))
+if(noHigh.highCount!==0||noHigh.highAmount!==0||noHigh.targets.length>6||noHigh.targets.some(r=>r.risk_score>=70))fail('crawler false positive on clean data')
+if(JSON.stringify(data.rows.map(r=>[r.transaction_id,r.risk_score]))!==beforeScores)fail('crawler changed existing risk scores')
+
 const example=data.rows[0]
 const sorted=filteredTransactions(data.rows,{risk:'all',sort:'amount'})
 if(sorted.length!==data.rows.length||sorted.some((r,i)=>i&&r.amount>sorted[i-1].amount))fail('amount sort')
