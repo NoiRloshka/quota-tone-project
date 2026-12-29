@@ -116,6 +116,21 @@ if(!$('#chat-attachments').innerHTML.includes(firstTx)||chatRefs.length!==1)fail
 if(!typedRefs('Почему @'+firstTx+'?').some(x=>x.id===firstTx))fail('typed mention missing')
 const safe=chatAnswerHTML('<script>E1</script> E999',{E1:{kind:'transaction',id:firstTx}})
 if(safe.includes('<script>')||!safe.includes('data-tx=')||!safe.includes('неподтверждённая ссылка'))fail('chat escaping or reference grounding')
+// Word presentation must preserve spaces, paragraph breaks, and full citations
+// even when arbitrary NDJSON/token boundaries split an identifier.
+const fragments=['Проверьте E','12:  ','перевод',' \\n\\n','и счёт A','7.']
+let buffer='',shown=''
+for(const fragment of fragments){
+ buffer+=fragment
+ const parts=revealUnits(buffer.slice(shown.length))
+ if(parts.some(x=>! /\\s$/.test(x)))fail('unfinished streamed word escaped')
+ shown+=parts.join('')
+ if(!buffer.startsWith(shown))fail('stream lost or duplicated text')
+ if(/(?:^|\\s)[EA]$|(?:^|\\s)[EA]\\d$/.test(shown))fail('half citation displayed')
+}
+shown+=revealUnits(buffer.slice(shown.length),true).join('')
+if(shown!==buffer||shown!=='Проверьте E12:  перевод \\n\\nи счёт A7.')fail('word reveal corrupted final response')
+if(revealUnits('E1',false).length||revealUnits('E12 ',false)[0]!=='E12 '||revealUnits('последнее',true)[0]!=='последнее')fail('word boundary handling')
 if(!relevant().rows.every(r=>r.sender_account===acc||r.receiver_account===acc))fail('incorrect account rows')
 $('#summary').onclick()
 if(!$('#summary-result').innerHTML.includes('Локальная сводка'))fail('missing summary')
