@@ -7,10 +7,10 @@
 <button class="nav" data-view="routes">Расследования</button>
 <button class="nav" data-view="network">Связи</button>
 <button class="nav" data-view="assistant">ИИ</button>
-<button class="nav" data-view="crypto">Крипта</button>
+<button class="nav" data-view="queue">На проверке <span id="queue-count" class="nav-count" hidden></span></button>
 <details id="advanced-nav"><summary>Ещё</summary><div class="advanced-menu">
-<button class="nav" data-view="quality">Качество модели</button>
-<button class="nav" data-view="method">Методика</button>
+<button class="nav" data-view="crypto">Криптосвязи</button><button class="nav" data-view="quality">Качество модели</button>
+<button class="nav" data-view="method">Методика</button><button class="nav" data-view="settings">Настройки</button>
 </div></details></nav>
 <div class="side-bottom">Риск — повод для проверки, не обвинение.</div></aside>
 <main><header class="topbar"><b id="breadcrumb">Главная</b><div class="top-actions">
@@ -36,6 +36,7 @@
 </div>
 <section id="overview" class="view active">
 <p id="dataset-caption" class="sr-only"></p>
+<div class="overview-grid"><div class="overview-main">
 <div class="risk-hero" id="next-action">
   <p class="hero-label">Объём операций высокого риска</p>
   <h1 id="risk-volume">—</h1>
@@ -46,15 +47,26 @@
 </div>
 <p class="risk-note">Оценка помогает определить приоритет проверки, но не доказывает нарушение.</p>
 <div id="risk-distribution" class="risk-distribution" aria-label="Распределение операций по риску"></div>
+<div class="overview-quick"><button class="outline" id="recent-risk" title="Последние операции высокого риска">Последние риски</button><button class="outline" data-go="queue">Моя проверка <span id="queue-preview-count" hidden></span></button></div>
 <form class="account-search" id="account-search-form"><label class="sr-only" for="account-query">Найти счёт или операцию</label><input id="account-query" placeholder="Искать счёт или операцию" autocomplete="off"><button class="primary" type="submit">Найти</button></form>
-<div id="featured"></div>
-<div class="priority-section"><div class="panel-heading"><h2>Что проверить первым</h2><button class="text-link" data-go="transactions">Все риски →</button></div><div id="top-list"></div></div>
-<div class="priority-section community-overview"><div class="panel-heading"><h2>Сообщества счетов</h2><button class="text-link" data-go="network">Карта связей →</button></div><div id="top-groups"></div></div>
-<details id="insight-fold" class="secondary-fold"><summary>Активность переводов по дням</summary><div id="overview-insights" class="insights"></div></details>
+<div id="featured"></div></div>
+<div class="overview-side"><div class="priority-section"><div class="panel-heading"><h2>Что проверить первым</h2><button class="text-link" data-go="transactions">Все риски →</button></div><div id="top-list"></div></div>
+<div class="priority-section community-overview"><div class="panel-heading"><h2>Сообщества счетов</h2><button class="text-link" data-go="network">Карта связей →</button></div><div id="top-groups"></div></div></div></div>
+<details id="insight-fold" class="secondary-fold"><summary>Аналитика по времени, каналам и городам</summary><div id="overview-insights" class="insights"></div></details>
 <details id="data-check"><summary>Сведения о файле</summary><div id="data-check-content"></div></details>
 </section>
 <section id="routes" class="view"><h1>Расследования</h1><p>Выберите случай, чтобы проверить движение средств.</p><div id="route-list"></div><div id="case-workspace"></div></section>
-<dialog id="detail"></dialog><section id="transactions" class="view"><div class="page-title"><div><h1>Риски</h1><p>Операции по приоритету проверки</p></div><button id="download" class="outline">↓ Скачать results.csv</button></div><div class="toolbar"><input id="search" placeholder="Поиск по номеру операции, счёту или дате" aria-label="Поиск по номеру операции, счёту или дате"><select id="filter" aria-label="Фильтр риска"><option value="all">Все уровни риска</option><option value="high">Высокий: 70–100</option><option value="medium">Средний: 40–69</option><option value="low">Низкий: 0–39</option></select><span id="count">Нет данных</span></div><div class="risk-filters" aria-label="Фильтр по уровню риска"><button data-risk-filter="all" aria-pressed="true">Все</button><button data-risk-filter="high" aria-pressed="false">Высокий</button><button data-risk-filter="medium" aria-pressed="false">Средний</button><button data-risk-filter="low" aria-pressed="false">Низкий</button></div><div class="table-wrap"><table><thead><tr><th>Операция</th><th>Отправитель → получатель</th><th>Дата</th><th>Сумма</th><th>Риск</th><th>Основная причина</th></tr></thead><tbody id="rows"></tbody></table><div id="table-empty" class="empty">Загрузите файл, чтобы увидеть операции.</div></div><div id="pagination" class="pagination"></div></section>
+<dialog id="detail"></dialog><section id="transactions" class="view"><div class="page-title"><div><h1>Риски</h1><p>Операции по приоритету проверки</p></div><button id="download" class="outline">↓ Скачать results.csv</button></div><div class="toolbar"><input id="search" placeholder="Поиск по номеру операции, счёту или дате" aria-label="Поиск по номеру операции, счёту или дате"><select id="filter" aria-label="Фильтр риска"><option value="all">Все уровни риска</option><option value="high">Высокий: 70–100</option><option value="medium">Средний: 40–69</option><option value="low">Низкий: 0–39</option></select><label class="sort-field"><span class="sr-only">Сортировать операции</span><select id="tx-sort"><option value="risk">Сначала высокий риск</option><option value="recent">Сначала новые</option><option value="amount">Сначала крупные</option><option value="unusual">По необычности модели</option></select></label><span id="count" aria-live="polite">Нет данных</span></div><div class="risk-filters" aria-label="Фильтр по уровню риска"><button data-risk-filter="all" aria-pressed="true">Все</button><button data-risk-filter="high" aria-pressed="false">Высокий</button><button data-risk-filter="medium" aria-pressed="false">Средний</button><button data-risk-filter="low" aria-pressed="false">Низкий</button></div><details id="extra-filters" class="filter-panel"><summary>Дополнительные фильтры <span id="filter-count" hidden></span></summary>
+<div class="filter-grid"><label>Канал<select id="tx-channel"><option value="">Все каналы</option></select></label><label>Город<select id="tx-city"><option value="">Все города</option></select></label><label>Время по файлу<select id="tx-hour"><option value="">Любое время</option></select></label><label>Сумма<select id="tx-min"><option value="0">Любая сумма</option><option value="100000">От 100 000 ₸</option><option value="500000">От 500 000 ₸</option><option value="1000000">От 1 000 000 ₸</option></select></label>
+<label>Статус проверки<select id="tx-review-filter"><option value="">Все статусы</option><option value="new">Не просмотрено</option><option value="pending">На проверке</option><option value="clarify">Требует уточнения</option><option value="explained">Объяснено</option></select></label>
+<label class="graph-toggle"><input id="tx-full" type="checkbox"> Показать все поля CSV</label><button id="reset-filters" class="text-link" type="button">Сбросить фильтры</button></div></details>
+<div class="table-wrap" id="transaction-table"><table><thead><tr><th>Операция</th><th>Отправитель → получатель</th><th>Дата</th><th>Сумма</th><th>Риск</th><th>Основная причина</th><th class="raw-fields">Канал, город, возраст счёта</th></tr></thead><tbody id="rows"></tbody></table><div id="table-empty" class="empty">Загрузите файл, чтобы увидеть операции.</div></div><div id="pagination" class="pagination"></div></section>
+<section id="queue" class="view">
+<div class="page-title"><div><h1>На проверке</h1><p>Счета, операции и расследования, которые вы отметили.</p></div><button class="outline" id="queue-export">Скачать заметки CSV</button></div>
+<div id="queue-summary" class="queue-summary"></div>
+<div id="queue-items"></div>
+<p class="footnote">Заметки остаются в текущем окне и сбрасываются при смене файла. Скачайте их перед закрытием. Они не меняют баллы риска и не отправляются ИИ.</p>
+</section>
 <section id="network" class="view">
 <div class="page-title"><div><h1>Карта связей</h1><p>От выбранного счёта к связанным переводам.</p></div></div>
 <div class="graph-controls">
@@ -84,7 +96,7 @@
  <div id="chat-starters" class="chat-starters"><button class="outline" data-question="Почему этот контекст получил такой риск?">Почему такой риск?</button><button class="outline" data-question="Какие операции проверить в первую очередь и почему?">Что проверить первым?</button><button class="outline" data-question="Какие могут быть законные объяснения этих связей?">Законное объяснение</button></div>
  <form id="chat-form" class="chat-form"><div id="chat-attachments" class="chat-attachments" aria-label="Добавленные операции и счета"></div>
  <div id="mention-picker" class="mention-picker" hidden><div class="panel-heading"><b>Добавить операцию или счёт</b><button class="text-link" id="mention-close" type="button">Закрыть</button></div><input id="mention-search" type="search" autocomplete="off" placeholder="ID, номер счёта или сумма" aria-label="Поиск операции или счёта"><div id="mention-results" class="mention-results"></div></div>
- <label class="sr-only" for="chat-input">Ваш вопрос</label><textarea id="chat-input" maxlength="1200" rows="3" placeholder="Напишите вопрос. Введите @, чтобы упомянуть операцию или счёт." aria-label="Ваш вопрос"></textarea>
+ <label class="sr-only" for="chat-input">Ваш вопрос</label><textarea id="chat-input" maxlength="1200" rows="2" placeholder="Напишите вопрос. Введите @, чтобы упомянуть операцию или счёт." aria-label="Ваш вопрос"></textarea>
  <div class="composer-actions"><button class="outline" type="button" id="mention-add">@ Добавить данные</button><button id="chat-send" class="primary" type="submit" disabled>Отправить</button></div>
  <p id="chat-hint" class="chat-hint" role="status">Локально на вашем компьютере. Ответ — черновик, не решение.</p>
  </form>
@@ -96,5 +108,6 @@
 <p id="contrast-help"><a class="text-link" href="/#contrast" target="_blank" rel="noopener">Разобрать учебный пример в новой вкладке ↗</a></p>
 <details><summary>Как подготовить метки</summary><p>В отдельном CSV укажите transaction_id и label. Поставьте 1, если по независимым данным перевод требует проверки, и 0, если он объяснён. Оставьте только известные случаи. Метки жюри скрыты.</p></details>
 <div id="model-check" class="model-check"><h2>Эксперимент на отдельных примерах</h2><p>Сравниваем текущую модель и экспериментальную на искусственных сценариях. Это не метрики жюри.</p><button id="show-model" class="outline">Показать результаты эксперимента</button><div id="model-result"></div></div></div></section>
+<section id="settings" class="view"><div class="page-title"><div><h1>Настройки</h1></div></div><div class="panel settings-panel"><h2>Оформление</h2><label class="setting-line">Увеличенный текст <input id="large-text" type="checkbox"></label><p class="hint">Настройки оформления сохраняются в браузере. Данные и заметки не записываются в историю браузера.</p></div></section>
 <section id="method" class="view"><div class="page-title"><div><h1>Как это работает</h1><p>Прозрачная аналитика помогает человеку принять решение.</p></div></div><div class="method"><h2>Как читать оценку</h2><p>0–39 · низкий риск. 40–69 · средний. 70–100 · высокий. Нажмите операцию для разбора баллов. Для счёта показан максимум по связанным операциям. Используем всю историю файла, включая последующие события.</p>
 <h2>Маршруты</h2><p>У посредника ищем исходящий перевод через 1–3600 секунд в размере 70–110% поступления. Сильный сигнал дают три и более перевода через разные счета с уменьшением до 15% на каждом шаге. В круге из трёх переводов за сутки проверяем близость сумм. Возврат долга тоже может дать похожую картину.</p><h2>Связанные операции</h2><p>Trace ищет переводы через разных посредников к одному получателю, сбор поступлений с последующей отправкой почти всей суммы, ночные серии разным получателям и повторяющиеся суммы чуть ниже круглой границы. Откройте случай в «Расследованиях», чтобы проверить участников и время.</p><h2>Правила и модель</h2><p>Система рассматривает необычную сумму, серии операций, возможный транзит и другие признаки. Каждый результат сопровождается объяснением. Isolation Forest выделяет необычные сочетания признаков среди загруженных операций; это относительная оценка, а не вероятность мошенничества.</p><h2>Ограничения</h2><p>Модель обучается без ответов о мошенничестве и может ошибаться. Необычный перевод может быть законным, а подозрительная схема — остаться незамеченной. Город, возраст счёта и канал не являются самостоятельным основанием для высокого риска.</p><h2>Данные</h2><p>Используйте только вымышленные учебные данные. Данные обрабатываются локальным сервером приложения. Риск не является обвинением или основанием для блокировки счёта.</p></div></section></div></main></div><section id="print-sheet"></section><script src="/app.js"></script></body></html>
