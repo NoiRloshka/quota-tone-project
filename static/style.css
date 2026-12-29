@@ -904,13 +904,8 @@ body.large-text .pill{font-size:13px}
 .spider-node.medium{background:#fff4df;color:#77541d;border-color:#c9a96e}
 #crawler[data-phase="graph"] .crawler-live{animation:crawler-sensor .8s ease-in-out infinite}
 #crawler[data-phase="graph"] .crawler-report-title b{color:var(--accent)}
-.spider-weave .chat-model{position:relative}
-.spider-weave .chat-text{animation:spider-write .9s cubic-bezier(.23,.72,.3,1) both}
-.spider-weave .chat-model::before{content:"";position:absolute;inset:24px 0 0;pointer-events:none;background:repeating-linear-gradient(0deg,transparent 0 19px,var(--accent) 20px,transparent 21px 24px);opacity:0;animation:spider-thread-write .9s ease-out both;transform-origin:left}
-@keyframes spider-write{0%{clip-path:inset(0 100% 0 0);opacity:.2}45%{opacity:.8}100%{clip-path:inset(0);opacity:1}}
-@keyframes spider-thread-write{0%{transform:scaleX(0);opacity:.4}55%{transform:scaleX(1);opacity:.2}100%{opacity:0}}
 @media(max-width:480px){.spider-node{font-size:8px;padding:2px 4px;max-width:86px}#spider-graph-label{font-size:10px}}
-@media(prefers-reduced-motion:reduce){#crawler .crawler-document,.spider-weave .chat-text,.spider-weave .chat-model::before{animation:none}#crawler-paper{transition:none}}
+@media(prefers-reduced-motion:reduce){#crawler .crawler-document{animation:none}#crawler-paper{transition:none}}
 #spider-ai-state{font-size:11px;color:var(--accent);line-height:1.35}
 .spider-chat-summary{display:grid;gap:4px;margin:8px 0}
 .spider-chat-summary small{color:var(--muted);font-size:11px}
@@ -919,9 +914,28 @@ body.large-text .pill{font-size:13px}
 #spider-chat-nodes{pointer-events:none}
 #spider-chat-nodes .spider-node{pointer-events:auto;cursor:pointer;font-weight:650}
 .spider-chat-actions{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
-.spider-weave-glyph{width:35px;height:36px;position:absolute;top:19px;left:0;z-index:3;pointer-events:none;animation:spider-glyph-run .95s cubic-bezier(.24,.72,.33,1) both}
-.spider-weave-glyph b{position:absolute;left:10px;top:14px;width:23px;height:9px;border-radius:3px;background:linear-gradient(90deg,#24212f 0 24%,#b5a0ef 24% 30%,#24212f 30% 39%,#b5a0ef 39% 45%,#24212f 45% 54%,#b5a0ef 54% 60%,#24212f 60% 82%,#f36b78 82% 92%,#24212f 92%);box-shadow:0 1px 3px #0005}
-.spider-weave-glyph i{position:absolute;left:20px;top:18px;width:20px;height:10px;border-top:1px solid #66547e;border-right:1px solid #66547e;transform-origin:0 0;transform:rotate(calc(var(--leg)*36deg + 10deg));animation:spider-leg-twitch .14s ease-in-out infinite alternate;animation-delay:calc(var(--leg)*-19ms)}
-@keyframes spider-leg-twitch{to{transform:rotate(calc(var(--leg)*36deg + 20deg))}}
-@keyframes spider-glyph-run{0%{left:0;opacity:.9}70%{opacity:1}100%{left:calc(100% - 34px);opacity:0}}
-@media(prefers-reduced-motion:reduce){.spider-weave-glyph{display:none}}
+
+/* Trace 4.1: one continuous handoff, then silk becomes actual answer words. */
+#crawler.crawler-handoff{pointer-events:none;animation:weave-depart .36s cubic-bezier(.4,0,.25,1) both}
+#crawler.crawler-handoff::backdrop{animation:weave-backdrop .36s ease both}
+@keyframes weave-depart{to{opacity:0;transform:translateY(16px) scale(.96)}}
+@keyframes weave-backdrop{to{background:transparent;backdrop-filter:blur(0)}}
+.assistant-arrive{animation:weave-arrive .42s cubic-bezier(.16,.76,.26,1) both}
+@keyframes weave-arrive{from{opacity:.25;transform:translateY(13px) scale(.99)}to{opacity:1;transform:none}}
+.woven-turn{position:relative;gap:12px;min-height:94px;isolation:isolate}
+.weave-avatar{position:sticky;top:8px;align-self:flex-start;flex:none;width:82px;height:78px;border:1px solid #c9b8e3;border-radius:18px;display:grid;place-items:center;background:radial-gradient(ellipse at 45% 42%,#faf6ff,#e8e0f3);box-shadow:0 2px 10px #39265812;z-index:2}
+.weave-ghost{width:88px;height:82px;display:block;max-width:none;pointer-events:none}
+.weave-silk{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:1}
+.woven-turn .chat-model{position:relative;z-index:2}
+.chat-progress{color:var(--muted);font-size:11px;margin:0 0 5px;display:flex;gap:7px;align-items:center}
+.chat-progress[hidden]{display:none}
+.chat-progress::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);animation:weave-pulse 1.2s ease-in-out infinite}
+@keyframes weave-pulse{50%{opacity:.35;transform:scale(.8)}}
+.woven-word{animation:word-ink .14s ease-out both}
+.woven-turn .woven-word{position:relative;animation:word-weave .22s cubic-bezier(.2,.7,.3,1) both}
+.woven-turn .woven-word::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:linear-gradient(90deg,transparent,#b29af4 28%,#9475c9 80%,transparent);transform-origin:left;pointer-events:none;animation:silk-to-ink .28s ease-out both}
+@keyframes word-ink{from{opacity:.15}to{opacity:1}}
+@keyframes word-weave{0%{opacity:0;color:#a58acc;text-shadow:0 0 5px #a88de9}35%{opacity:.75;color:#9274c4}100%{opacity:1;color:inherit;text-shadow:none}}
+@keyframes silk-to-ink{0%{transform:scaleX(.1);opacity:1}40%{transform:scaleX(1);opacity:.85}100%{transform:scaleX(1);opacity:0}}
+@media(max-width:480px){.woven-turn{gap:7px}.weave-avatar{width:58px;height:62px;border-radius:13px}.weave-ghost{width:66px;height:62px}.woven-turn .chat-model{min-width:0}}
+@media(prefers-reduced-motion:reduce){#crawler.crawler-handoff,#crawler.crawler-handoff::backdrop,.assistant-arrive,.woven-word,.woven-turn .woven-word,.woven-turn .woven-word::after,.chat-progress::before{animation:none!important}.weave-silk,.woven-turn .woven-word::after{display:none}}
