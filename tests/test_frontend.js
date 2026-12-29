@@ -53,6 +53,12 @@ if(plan.highCount!==high.length||plan.highAmount!==high.reduce((n,r)=>n+r.amount
 if(plan.targets.length>12||new Set(plan.targets.map(r=>r.transaction_id)).size!==plan.targets.length||plan.lines.length>36)fail('crawler unbounded or duplicated selection')
 if(plan.targets.some(r=>!plan.lines.includes(r)||!data.rows.includes(r)||(high.length&&r.risk_score<70)))fail('crawler target not grounded in original risk')
 if(plan.targets.some((r,i)=>i&&r.timestamp<plan.targets[i-1].timestamp))fail('crawler chronology')
+const motion=crawlerTrajectory({x:34,y:70},{x:280,y:410},-35,390,800)
+const pathStart=crawlerAt(motion,0),pathEnd=crawlerAt(motion,800)
+if(pathStart.x!==34||pathStart.y!==70||pathEnd.x!==280||pathEnd.y!==410)fail('crawler motion endpoints')
+for(let t=0;t<=800;t+=8){const p=crawlerAt(motion,t);if(!Number.isFinite(p.x+p.y)||p.x<18||p.x>372)fail('crawler trajectory out of viewport')}
+if(crawlerEase(0)!==0||crawlerEase(1)!==1||crawlerEase(.01)>.001||crawlerEase(.99)<.999)fail('crawler easing produces jumps')
+
 const noHigh=crawlerPlan(data.rows.map(r=>({...r,risk_score:20})))
 if(noHigh.highCount!==0||noHigh.highAmount!==0||noHigh.targets.length>6||noHigh.targets.some(r=>r.risk_score>=70))fail('crawler false positive on clean data')
 if(JSON.stringify(data.rows.map(r=>[r.transaction_id,r.risk_score]))!==beforeScores)fail('crawler changed existing risk scores')

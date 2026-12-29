@@ -874,3 +874,18 @@ body.large-text .pill{font-size:13px}
  .crawler-pop{font-size:14px;padding:7px 9px}
 }
 @media print{#crawler{display:none!important}}
+
+/* Crawler motion 3.7.2 — a softer, mechanical gait and a real scan gesture. */
+.crawler-line mark{transition:background-color .25s ease,outline-color .25s ease,box-shadow .32s ease,color .25s ease}
+.crawler-line.seen.crawler-risk-medium:not(.found) mark{background:#f5e8d2;color:#845b1c;outline-color:#d4ac6e}
+.crawler-line.found mark{box-shadow:0 0 0 2px #f8bad33b,0 0 12px #c6567b20}
+.crawler-pop{animation:none;transform:translate(-50%,-100%);transform-origin:center bottom;will-change:transform,opacity;box-shadow:0 4px 18px #2a19402b,0 0 0 1px #b398eb42}
+#crawler[data-phase="examine"] .crawler-live{animation:crawler-sensor 1.05s ease-in-out infinite}
+#crawler[data-phase="reveal"][data-hit="high"] .crawler-live{background:#e587a4;box-shadow:0 0 0 4px #e587a429}
+#crawler[data-phase="paused"] .crawler-live{opacity:.55;box-shadow:none}
+#crawler[data-phase="reveal"] .crawler-finding:first-child{animation:crawler-evidence .32s cubic-bezier(.16,.72,.25,1) both}
+@keyframes crawler-sensor{0%,100%{box-shadow:0 0 0 3px var(--accent-soft)}50%{box-shadow:0 0 0 6px var(--accent-soft)}}
+@keyframes crawler-evidence{from{opacity:.3;transform:translateY(7px) scale(.985)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){#crawler .crawler-finding,#crawler .crawler-live{animation:none!important}}
+
+.crawler-line.found{background:#fae9ed65}

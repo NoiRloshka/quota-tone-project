@@ -1073,7 +1073,8 @@ function crawlerReport(){
  const count=s.index,limit=s.plan.targets.length
  $('#crawler-progress').max=Math.max(1,limit);$('#crawler-progress').value=count
  $('#crawler-progress-label').textContent=`Показано ${count} из ${limit} операций обзора`
- $('#crawler-state').textContent=s.done?'Обзор завершён':s.paused?'Обзор на паузе':'Паук просматривает выписку'
+ $('#crawler-state').textContent=crawlerPhaseName(s)
+ $('#crawler').dataset.phase=s.done?'done':s.paused?'paused':s.phase||'approach'
  $('#crawler-findings').innerHTML=count?crawlerCards(s.plan.targets.slice(s.done?0:Math.max(0,count-3),count).reverse()):'<p class="crawler-disclaimer">Здесь появятся операции, на которых остановится паук.</p>'
  $('#crawler-pause').textContent=s.paused?'Продолжить':'Пауза'
  for(const id of ['crawler-pause','crawler-speed-wrap','crawler-skip'])$('#'+id).hidden=s.done
@@ -1092,113 +1093,213 @@ function crawlerComplete(){
  $('#crawler-pop').hidden=true
  crawlerReport()
 }
-function crawlerPoint(mark,stageRect){
- const r=mark.getBoundingClientRect()
- return {x:r.left+r.width/2-stageRect.left,y:r.top+r.height/2-stageRect.top}
+// Motion is calculated in document coordinates, so automatic scrolling cannot
+// pull the legs or crawler body out of alignment with the transaction text.
+const crawlerClamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v))
+const crawlerEase=t=>{t=crawlerClamp(t,0,1);return t*t*t*(t*(t*6-15)+10)}
+function crawlerTrajectory(from,to,bend,width,duration){
+ const dx=to.x-from.x,dy=to.y-from.y,d=Math.hypot(dx,dy)||1
+ const nx=-dy/d,ny=dx/d
+ const edge=x=>crawlerClamp(x,18,Math.max(18,width-18))
+ return {from,to,c1:{x:edge(from.x+dx*.28+nx*bend),y:from.y+dy*.28+ny*bend},c2:{x:edge(from.x+dx*.72+nx*bend*.65),y:from.y+dy*.72+ny*bend*.65},duration}
 }
-function crawlerDrawSpider(s,dt,stageRect,paper){
- const cv=$('#crawler-canvas'),w=cv.clientWidth,h=cv.clientHeight,dpr=Math.min(window.devicePixelRatio||1,2)
+function crawlerAt(path,elapsed){
+ const t=crawlerEase(elapsed/path.duration),u=1-t
+ return {x:u*u*u*path.from.x+3*u*u*t*path.c1.x+3*u*t*t*path.c2.x+t*t*t*path.to.x,y:u*u*u*path.from.y+3*u*u*t*path.c1.y+3*u*t*t*path.c2.y+t*t*t*path.to.y}
+}
+function crawlerPhaseName(s){
+ return s.done?'Обзор завершён':s.paused?'Обзор на паузе':s.phase==='sweep'?'Читает строку перевода':s.phase==='examine'?'Проверяет сумму':s.phase==='reveal'?'Операция отмечена':'Паук просматривает выписку'
+}
+function crawlerPoint(el,stageRect,stage){
+ const r=el.getBoundingClientRect(),sx=stageRect.width/stage.clientWidth||1,sy=stageRect.height/stage.clientHeight||1
+ return {x:(r.left+r.width/2-stageRect.left)/sx,y:(r.top+r.height/2-stageRect.top)/sy,left:(r.left-stageRect.left)/sx,top:(r.top-stageRect.top)/sy,width:r.width/sx,height:r.height/sy}
+}
+function crawlerGeometry(s,stage,stageRect,paper){
+ const r=s.plan.targets[s.index],line=r&&s.elements.get(r.transaction_id)
+ if(!line)return null
+ const mark=line.querySelector('mark'),flow=line.querySelector('.crawler-route-text')
+ const m=crawlerPoint(mark,stageRect,stage),a=crawlerPoint(flow,stageRect,stage)
+ const w=stage.clientWidth,small=w<430,edge=x=>crawlerClamp(x,24,Math.max(24,w-24))
+ // Alternate the reading position a little, so the creature explores across
+ // the page rather than following a perfectly straight vertical column.
+ const lead=small?Math.min(45,a.width*.36):Math.min(s.index%3===1?130:67,a.width*.4)
+ const scanY=m.y+paper.scrollTop-(small?18:24)
+ const rest= {x:edge(m.x- (small?7:11)),y:scanY}
+ const start={x:edge(Math.min(rest.x-34,a.left+lead)),y:scanY+(s.index%2?-6:4)}
+ return {r,line,mark,m,w,h:stage.clientHeight,rest,start,markY:m.y+paper.scrollTop}
+}
+function crawlerSetPhase(s,name,geo){
+ s.phase=name;s.elapsed=0
+ const from={x:s.x,y:s.y}
+ if(name==='approach'){
+  const distance=Math.hypot(geo.start.x-from.x,geo.start.y-from.y)
+  s.path=crawlerTrajectory(from,geo.start,s.index%2?-38:32,geo.w,crawlerClamp(420+distance*.69,500,1300))
+ }else if(name==='sweep'){
+  const distance=Math.hypot(geo.rest.x-from.x,geo.rest.y-from.y)
+  s.path=crawlerTrajectory(from,geo.rest,s.index%2?-12:17,geo.w,crawlerClamp(320+distance*.68,430,830))
+ }else s.path=null
+ $('#crawler-state').textContent=crawlerPhaseName(s)
+ $('#crawler').dataset.phase=name
+}
+function crawlerReveal(s,geo){
+ const {r,line,mark}=geo
+ line.classList.remove('scanning');line.classList.add('seen')
+ $('#crawler').dataset.hit=r.risk_score>=70?'high':'other'
+ if(r.risk_score>=70){
+  line.classList.add('found');s.flash=850
+  const el=$('#crawler-pop')
+  el.textContent=money(r.amount);el.style.opacity='0';el.hidden=false;s.popMark=mark;s.popTime=0
+  s.pulseMark=mark;s.pulseTime=0
+ }
+ s.index++
+ crawlerReport()
+}
+function crawlerDrawSpider(s,dt,stageRect,paper,stage,geo){
+ const cv=$('#crawler-canvas'),w=stage.clientWidth,h=stage.clientHeight,dpr=Math.min(window.devicePixelRatio||1,2)
  if(!w||!h)return
  const cw=Math.round(w*dpr),ch=Math.round(h*dpr)
  if(cv.width!==cw||cv.height!==ch){cv.width=cw;cv.height=ch}
  const g=cv.getContext('2d');if(!g)return
  g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h)
- const {x,y}=s,sy=paper.scrollTop,docY=y+sy,dx=x-s.body.x,dy=docY-s.body.y
- const size=w<430?.72:1,speed=Math.hypot(dx,dy)
- if(speed>.25){let delta=Math.atan2(dy,dx)+Math.PI/2-s.body.angle;delta=Math.atan2(Math.sin(delta),Math.cos(delta));s.body.angle+=delta*Math.min(.25,dt/75)}
- s.body.x=x;s.body.y=docY
- const angle=s.body.angle
- // Previously identified amounts stay connected to the spider by delicate threads.
- for(const r of s.plan.targets.slice(Math.max(0,s.index-5),s.index)){
-  const mark=s.elements.get(r.transaction_id)?.querySelector('mark');if(!mark)continue
-  const p=crawlerPoint(mark,stageRect)
-  if(p.y<-20||p.y>h+20)continue
-  g.strokeStyle='rgba(122,94,158,.37)';g.lineWidth=.85
-  g.beginPath();g.moveTo(x,y);g.quadraticCurveTo((x+p.x)/2,(y+p.y)/2+10,p.x,p.y);g.stroke()
+ const x=s.x,y=s.y-paper.scrollTop,size=w<430?.78:1
+ const body=s.body,dx=s.x-body.x,dy=s.y-body.y,dist=Math.hypot(dx,dy)
+ const moving=crawlerClamp(dist/Math.max(1,dt)/.43,0,1)
+ body.walk+=(moving-body.walk)*(1-Math.exp(-dt/85))
+ body.gait+=dist/(31*size)
+ if(dist>.08||s.phase==='examine'||s.phase==='reveal'){
+  const desired=dist>.08?Math.atan2(dy,dx)+Math.PI/2:Math.atan2(geo.markY-s.y,geo.m.x-s.x)+Math.PI/2
+  const delta=Math.atan2(Math.sin(desired-body.angle),Math.cos(desired-body.angle))
+  body.angle+=delta*(1-Math.exp(-dt/95))
  }
- // Eight articulated legs. Each foot anchors to a position in document space
- // until the body moves far enough that the leg takes another step.
- let moving=s.feet.filter(f=>f.t<1).length
+ body.x=s.x;body.y=s.y
+ const angle=body.angle,bob=Math.sin(body.gait*4*Math.PI)*1.4*body.walk+Math.sin(s.clock/480)*.6
+ // The web is drawn behind the robot, with a little traveling bead of light
+ // along the most recent detected link. No added nodes or fake findings.
+ const recent=s.plan.targets.slice(Math.max(0,s.index-4),s.index).filter(r=>r.risk_score>=70)
+ for(let i=0;i<recent.length;i++){
+  const mark=s.elements.get(recent[i].transaction_id)?.querySelector('mark');if(!mark)continue
+  const p=crawlerPoint(mark,stageRect,stage)
+  if(p.y<-20||p.y>h+20)continue
+  const mx=(x+p.x)/2,my=(y+p.y)/2+Math.min(25,Math.hypot(x-p.x,y-p.y)*.10)+Math.sin(s.clock/300+i)*3
+  g.lineWidth=i===recent.length-1?1.25:.7;g.strokeStyle=i===recent.length-1?'rgba(116,84,168,.52)':'rgba(116,84,168,.20)'
+  g.beginPath();g.moveTo(x,y);g.quadraticCurveTo(mx,my,p.x,p.y);g.stroke()
+  if(i===recent.length-1&&Math.hypot(x-p.x,y-p.y)>38){
+   const t=(s.clock/1050)%1,u=1-t
+   g.fillStyle='#a98be7';g.beginPath();g.arc(u*u*x+2*u*t*mx+t*t*p.x,u*u*y+2*u*t*my+t*t*p.y,1.8,0,Math.PI*2);g.fill()
+  }
+ }
+ // A quiet magnifying reticle sweeps across the real amount during inspection.
+ if(s.phase==='examine'){
+  const p=crawlerPoint(geo.mark,stageRect,stage),t=crawlerClamp(s.elapsed/440,0,1)
+  g.save();g.strokeStyle='rgba(117,84,173,.45)';g.lineWidth=1.1;g.setLineDash([3,3]);g.lineDashOffset=-s.clock/65
+  g.beginPath();g.roundRect(p.left-5,p.top-5,p.width+10,p.height+10,6);g.stroke()
+  g.setLineDash([]);const scan=p.left+t*p.width
+  const sheen=g.createLinearGradient(scan-12,0,scan+12,0);sheen.addColorStop(0,'#9a73ef00');sheen.addColorStop(.5,'#9a73ef44');sheen.addColorStop(1,'#9a73ef00')
+  g.fillStyle=sheen;g.fillRect(scan-12,p.top-3,24,p.height+6)
+  g.strokeStyle='#9069cf';g.beginPath();g.moveTo(scan,p.top-3);g.lineTo(scan,p.top+p.height+3);g.stroke();g.restore()
+ }
+ if(s.pulseMark&&s.pulseTime<660){
+  const p=crawlerPoint(s.pulseMark,stageRect,stage),t=s.pulseTime/660
+  g.save()
+  for(let j=0;j<2;j++){
+   const f=crawlerClamp(t-j*.16,0,1);if(f<=0||f>=1)continue
+   g.strokeStyle=`rgba(184,101,162,${.5*(1-f)})`;g.lineWidth=1.5*(1-f)+.4
+   g.beginPath();g.roundRect(p.left-4-18*f,p.top-4-11*f,p.width+8+36*f,p.height+8+22*f,7+8*f);g.stroke()
+  }
+  for(let k=0;k<6;k++){
+   const theta=k*Math.PI/3+.3,rad=9+31*t
+   g.fillStyle=`rgba(143,104,204,${.6*(1-t)})`
+   g.beginPath();g.arc(p.x+Math.cos(theta)*(p.width*.46+rad),p.y+Math.sin(theta)*(p.height*.3+rad*.5),1.8*(1-t)+.4,0,Math.PI*2);g.fill()
+  }
+  g.restore()
+ }
+ // Alternating tetrapod gait: the four pairs use opposite half-cycles.
+ // A smooth swing arc, limited stride and separately articulated knees keep
+ // the feet spread around the body even during a sharp turn.
+ g.save();g.translate(x,y+bob);g.rotate(angle);g.scale(size,size)
+ const anchors=[[29,-40],[46,-22],[48,14],[33,38]]
+ const inspecting=s.phase==='examine'?Math.sin(Math.PI*crawlerClamp(s.elapsed/440,0,1)):0
  for(let i=0;i<8;i++){
   const side=i<4?-1:1,k=i%4
-  const a=angle-Math.PI/2+side*(.5+k*.67),radius=(42+Math.sin(k*1.4)*12+k*3)*size
-  const tx=x+Math.cos(a)*radius+Math.max(-9,Math.min(9,dx)),ty=docY+Math.sin(a)*radius+Math.max(-9,Math.min(9,dy))
-  const f=s.feet[i]
-  if(f.x===undefined){f.x=tx;f.y=ty;f.t=1}
-  if(f.t>=1&&moving<4&&Math.hypot(tx-f.x,ty-f.y)>21*size){f.fx=f.x;f.fy=f.y;f.tx=tx;f.ty=ty;f.t=0;moving++}
-  let lift=0
-  if(f.t<1){
-   f.t=Math.min(1,f.t+dt/105)
-   const ease=f.t*f.t*(3-2*f.t);f.x=f.fx+(f.tx-f.fx)*ease;f.y=f.fy+(f.ty-f.fy)*ease
-   lift=Math.sin(f.t*Math.PI)*11*size
-  }
-  // A fast scroll cannot stretch an articulated leg across the page.
-  const stretch=Math.hypot(f.x-x,f.y-docY),maxReach=radius+20*size
-  if(stretch>maxReach){
-   f.x=x+(f.x-x)*maxReach/stretch;f.y=docY+(f.y-docY)*maxReach/stretch
-   f.t=1
-  }
-  const ex=f.x,ey=f.y-sy-lift,vx=ex-x,vy=ey-y,d=Math.hypot(vx,vy)||1
-  const bend=side*Math.max(6*size,24*size-d*.20),jx=x+vx*.48-vy/d*bend,jy=y+vy*.48+vx/d*bend-7*size
-  const j2x=(jx+ex)/2,j2y=(jy+ey)/2-4*size
-  g.lineCap='round';g.lineJoin='round'
-  g.strokeStyle='rgba(45,37,53,.16)';g.lineWidth=4*size
-  g.beginPath();g.moveTo(x+2,y+3);g.lineTo(jx+2,jy+3);g.lineTo(j2x+2,j2y+3);g.lineTo(ex+2,ey+3);g.stroke()
-  g.strokeStyle='#2d2636';g.lineWidth=2.3*size
-  g.beginPath();g.moveTo(x,y);g.lineTo(jx,jy);g.stroke()
-  g.lineWidth=1.5*size;g.beginPath();g.moveTo(jx,jy);g.lineTo(j2x,j2y);g.lineTo(ex,ey);g.stroke()
-  g.fillStyle='#493853';g.beginPath();g.arc(jx,jy,2.2*size,0,Math.PI*2);g.fill()
-  g.fillStyle='#352a41';g.beginPath();g.arc(ex,ey,1.5*size,0,Math.PI*2);g.fill()
+  const phase=((body.gait+(k%2)*.5+(side===1?.5:0)+k*.035)%1+1)%1
+  const stance=.63,sw=phase<stance?0:(phase-stance)/(1-stance)
+  const stride=29*body.walk
+  const step=phase<stance?stride*(.5-phase/stance):stride*(-.5+crawlerEase(sw))
+  const lift=phase<stance?0:Math.sin(sw*Math.PI)*10*body.walk
+  const [rx,ry]=anchors[k],hx=side*(k===0?4.7:6.5),hy=-9+k*7
+  const ex0=side*(rx+(k===0?inspecting*3:0)),ey0=ry-step-lift*.6-(k===0?inspecting*9:0)
+  const f=s.feet[i],mix=1-Math.exp(-dt/25)
+  f.x=f.x===undefined?ex0:f.x+(ex0-f.x)*mix;f.y=f.y===undefined?ey0:f.y+(ey0-f.y)*mix
+  const ex=f.x,ey=f.y
+  const jx=hx+(ex-hx)*.51+side*(6+lift*.12),jy=hy+(ey-hy)*.46-6-lift*.45
+  const j2x=jx+(ex-jx)*.60,j2y=jy+(ey-jy)*.54-2
+  const leg=(offX,offY)=>{g.beginPath();g.moveTo(hx+offX,hy+offY);g.lineTo(jx+offX,jy+offY);g.lineTo(j2x+offX,j2y+offY);g.lineTo(ex+offX,ey+offY);g.stroke()}
+  g.lineCap='round';g.lineJoin='round';g.strokeStyle='rgba(36,29,47,.13)';g.lineWidth=4.2;leg(1.4,2.2)
+  g.strokeStyle='#2a2434';g.lineWidth=2.1;g.beginPath();g.moveTo(hx,hy);g.lineTo(jx,jy);g.stroke()
+  g.lineWidth=1.5;g.beginPath();g.moveTo(jx,jy);g.lineTo(j2x,j2y);g.lineTo(ex,ey);g.stroke()
+  g.fillStyle='#67557c';g.beginPath();g.arc(jx,jy,1.8,0,Math.PI*2);g.fill()
+  g.fillStyle='#30263d';g.beginPath();g.arc(ex,ey,1.1,0,Math.PI*2);g.fill()
  }
- g.save();g.translate(x,y);g.rotate(angle);g.scale(size,size)
- g.shadowColor='#271a3a55';g.shadowBlur=7;g.shadowOffsetY=3
- g.fillStyle='#221b2b';g.beginPath();g.ellipse(0,7,9,14,0,0,Math.PI*2);g.fill();g.beginPath();g.ellipse(0,-9,7.5,8.5,0,0,Math.PI*2);g.fill()
+ const shell=g.createRadialGradient(-4,-3,3,1,5,21);shell.addColorStop(0,'#5e466f');shell.addColorStop(.55,'#30273e');shell.addColorStop(1,'#17131e')
+ g.shadowColor='#21152c66';g.shadowBlur=8;g.shadowOffsetY=3
+ g.fillStyle=shell;g.beginPath();g.ellipse(0,6,10,14,0,0,Math.PI*2);g.fill()
+ g.beginPath();g.ellipse(0,-10,8,8.4,0,0,Math.PI*2);g.fill()
  g.shadowBlur=0;g.shadowOffsetY=0
- g.strokeStyle='#7863a9';g.lineWidth=1.2;g.beginPath();g.ellipse(0,7,6.1,10.5,0,0,Math.PI*2);g.stroke()
- g.fillStyle='#c8b2ff';g.fillRect(-2,3,4,2);g.fillRect(-2,9,4,2)
- // The two tiny sensor lights turn coral when a high-risk amount is found.
- g.fillStyle=s.flash>0?'#f76c8b':'#d6baff';g.beginPath();g.arc(-2.8,-12,1.7,0,Math.PI*2);g.arc(2.8,-12,1.7,0,Math.PI*2);g.fill()
- g.restore()
+ g.strokeStyle='#8e71ba';g.lineWidth=1.2;g.beginPath();g.ellipse(0,6,6.7,10,0,0,Math.PI*2);g.stroke()
+ g.fillStyle='#cab3ff';g.fillRect(-2,2,4,2);g.fillRect(-2,8,4,2)
+ const blink=s.clock%2700<90?.52:1
+ g.fillStyle=s.flash>0?'#ff7799':'#e2caff';g.shadowColor=g.fillStyle;g.shadowBlur=4+inspecting*5
+ for(const side of [-1,1]){g.beginPath();g.ellipse(side*3,-12.5,1.8,1.8*blink,0,0,Math.PI*2);g.fill()}
+ g.shadowBlur=0;g.restore()
+}
+function crawlerShowPop(s,stage,stageRect,dt){
+ if(!s.popMark)return
+ s.popTime+=dt
+ const el=$('#crawler-pop'),p=crawlerPoint(s.popMark,stageRect,stage),w=stage.clientWidth
+ if(s.popTime>=1100){el.hidden=true;s.popMark=null;return}
+ const t=crawlerClamp(s.popTime/240,0,1),bounce=1+2.6*Math.pow(t-1,3)+1.6*Math.pow(t-1,2)
+ const opacity=crawlerClamp(Math.min(s.popTime/100,(1100-s.popTime)/230),0,1)
+ const half=Math.min(w/2-8,Math.max(60,el.offsetWidth/2+8))
+ el.style.left=crawlerClamp(p.x,half,w-half)+'px';el.style.top=Math.max(45,p.y-24)+'px'
+ el.style.opacity=String(opacity)
+ el.style.transform=`translate(-50%,-100%) translateY(${-6*t}px) scale(${.60+.40*bounce})`
 }
 function crawlerFrame(now){
  const s=crawler;if(!s||s.done||s.paused||!$('#crawler').open)return
  s.raf=0
  if(data!==s.dataset){closeCrawler();return}
  const speed=Number($('#crawler-speed').value)||1
- const dt=Math.min(50,Math.max(1,now-(s.last||now-16)))*speed;s.last=now
+ const dt=Math.min(50,Math.max(1,now-(s.last||now-16)))*speed;s.last=now;s.clock+=dt
  const stage=$('#crawler-stage'),paper=$('#crawler-paper'),stageRect=stage.getBoundingClientRect()
- const r=s.plan.targets[s.index],line=r&&s.elements.get(r.transaction_id)
- if(!r||!line){crawlerComplete();return}
- const mark=line.querySelector('mark')
- line.classList.add('scanning')
- const targetScroll=Math.max(0,Math.min(paper.scrollHeight-paper.clientHeight,mark.getBoundingClientRect().top-paper.getBoundingClientRect().top+paper.scrollTop-paper.clientHeight*.43))
- paper.scrollTop+=(targetScroll-paper.scrollTop)*Math.min(.48,dt/160)
- const p=crawlerPoint(mark,stageRect),w=stage.clientWidth,h=stage.clientHeight
- const tx=Math.max(24,Math.min(w-24,p.x)),ty=Math.max(24,Math.min(h-22,p.y-20))
- const deltaX=tx-s.x,deltaY=ty-s.y,d=Math.hypot(deltaX,deltaY)
- const travel=Math.min(d,dt*(.26+Math.min(d,150)*.0028))
- if(d>.1){s.x+=deltaX/d*travel;s.y+=deltaY/d*travel}
- s.age+=dt
- if(d<10&&Math.abs(targetScroll-paper.scrollTop)<12)s.hold+=dt;else s.hold=0
- s.flash=Math.max(0,s.flash-dt)
- crawlerDrawSpider(s,dt,stageRect,paper)
- if(s.popMark){
-  const pop=crawlerPoint(s.popMark,stageRect),el=$('#crawler-pop')
-  el.style.left=Math.max(82,Math.min(w-82,pop.x))+'px';el.style.top=Math.max(45,pop.y-25)+'px'
-  s.popTime-=dt
-  if(s.popTime<=0){el.hidden=true;s.popMark=null}
+ let geo=s.phase==='reveal'?s.revealedGeo:crawlerGeometry(s,stage,stageRect,paper)
+ if(!geo){crawlerComplete();return}
+ // A resize during replay starts a fresh motion segment in the new layout.
+ if(s.viewportWidth!==geo.w||s.viewportHeight!==geo.h){
+  s.viewportWidth=geo.w;s.viewportHeight=geo.h
+  if(s.phase!=='reveal'){geo.line.classList.add('scanning');s.x=crawlerClamp(s.x,24,Math.max(24,geo.w-24));s.y=crawlerClamp(s.y,paper.scrollTop+25,paper.scrollTop+geo.h-25);crawlerSetPhase(s,'approach',geo)}
  }
- // Do not let a very long line or an unusual viewport stall the animation.
- if(s.hold>=180||s.age>=1550){
-  line.classList.remove('scanning');line.classList.add('seen')
-  if(r.risk_score>=70){
-   line.classList.add('found');s.flash=550
-   const el=$('#crawler-pop');el.hidden=true;el.textContent=money(r.amount);el.style.left=Math.max(82,Math.min(w-82,p.x))+'px';el.style.top=Math.max(45,p.y-25)+'px'
-   el.hidden=false;s.popMark=mark;s.popTime=750
-  }
-  s.index++;s.age=0;s.hold=0
+ if(!s.phase){geo.line.classList.add('scanning');crawlerSetPhase(s,'approach',geo)}
+ s.elapsed+=dt;s.flash=Math.max(0,s.flash-dt);s.pulseTime+=dt
+ if(s.path){
+  const pos=crawlerAt(s.path,s.elapsed);s.x=pos.x;s.y=pos.y
+ }
+ // The camera follows the spider, not the next amount. This keeps walking
+ // feet and the page locked together while allowing smooth scroll.
+ const targetScroll=crawlerClamp(s.y-geo.h*.43,0,Math.max(0,paper.scrollHeight-paper.clientHeight))
+ const delta=targetScroll-paper.scrollTop
+ paper.scrollTop=Math.abs(delta)<.8?targetScroll:paper.scrollTop+delta*(1-Math.exp(-dt/120))
+ if(s.phase!=='reveal')geo=crawlerGeometry(s,stage,stageRect,paper)
+ crawlerDrawSpider(s,dt,stageRect,paper,stage,geo)
+ crawlerShowPop(s,stage,stageRect,dt)
+ if(s.phase==='approach'&&s.elapsed>=s.path.duration)crawlerSetPhase(s,'sweep',geo)
+ else if(s.phase==='sweep'&&s.elapsed>=s.path.duration)crawlerSetPhase(s,'examine',geo)
+ else if(s.phase==='examine'&&s.elapsed>=440){
+  s.revealedGeo=geo;crawlerSetPhase(s,'reveal',geo);crawlerReveal(s,geo)
+ }else if(s.phase==='reveal'&&s.elapsed>=(s.index===s.plan.targets.length?980:230)){
   if(s.index===s.plan.targets.length){crawlerComplete();return}
-  crawlerReport()
+  geo=crawlerGeometry(s,stage,stageRect,paper)
+  if(!geo){crawlerComplete();return}
+  geo.line.classList.add('scanning');crawlerSetPhase(s,'approach',geo)
  }
  s.raf=requestAnimationFrame(crawlerFrame)
 }
@@ -1207,12 +1308,12 @@ function openCrawler(){
  crawlerReset()
  const plan=crawlerPlan(data.rows),dlg=$('#crawler')
  $('#crawler-doc-caption').textContent=$('#filename').textContent+' · '+plan.lines.length+' строк в визуальной выборке'
- $('#crawler-lines').innerHTML=plan.lines.map(r=>`<div class="crawler-line" data-crawl-id="${esc(r.transaction_id)}"><div class="crawler-line-meta"><span>${esc(r.transaction_id)}</span><span>${esc(displayDate(r.timestamp))}</span></div><span>${esc(r.sender_account)} → ${esc(r.receiver_account)}</span><mark>${money(r.amount)}</mark></div>`).join('')
+ $('#crawler-lines').innerHTML=plan.lines.map(r=>`<div class="crawler-line ${r.risk_score>=70?'crawler-risk-high':r.risk_score>=40?'crawler-risk-medium':'crawler-risk-low'}" data-crawl-id="${esc(r.transaction_id)}"><div class="crawler-line-meta"><span>${esc(r.transaction_id)}</span><span>${esc(displayDate(r.timestamp))}</span></div><span class="crawler-route-text">${esc(r.sender_account)} → ${esc(r.receiver_account)}</span><mark>${money(r.amount)}</mark></div>`).join('')
  $('#crawler-total').textContent=money(plan.highAmount)
  $('#crawler-total-count').textContent=plan.highCount+' из '+plan.total+' операций'
  $('#crawler-caption').textContent=plan.highCount?`Показываем ${plan.targets.length} из ${plan.highCount} операций высокого риска в порядке времени. Остальные доступны в таблице.`:'Высокий риск в файле не найден. Паук показывает примеры операций с текущей оценкой.'
  const elements=new Map(Array.from($('#crawler-lines').querySelectorAll('[data-crawl-id]'),el=>[el.dataset.crawlId,el]))
- crawler={plan,dataset:data,elements,index:0,x:42,y:65,age:0,hold:0,last:0,raf:0,done:false,paused:false,flash:0,feet:Array.from({length:8},()=>({t:1})),body:{x:42,y:65,angle:0},popMark:null,popTime:0}
+ crawler={plan,dataset:data,elements,index:0,x:42,y:65,phase:null,elapsed:0,path:null,last:0,raf:0,clock:0,done:false,paused:false,flash:0,viewportWidth:0,viewportHeight:0,feet:Array.from({length:8},()=>({})),body:{x:42,y:65,angle:0,gait:0,walk:0},popMark:null,popTime:0,pulseMark:null,pulseTime:0,revealedGeo:null}
  if(!dlg.open)dlg.showModal()
  $('#crawler-paper').scrollTop=0
  $('#crawler-speed').value='1'
@@ -1227,7 +1328,7 @@ $('#open-crawler').onclick=openCrawler
 $('#crawler-close').onclick=closeCrawler
 $('#crawler').addEventListener('close',()=>{if(!$('#crawler').open)crawlerReset()})
 $('#crawler-paper').onscroll=()=>{if(crawler?.done)$('#crawler-canvas').hidden=true}
-$('#crawler-skip').onclick=crawlerComplete
+$('#crawler-skip').onclick=()=>{crawlerComplete();$('#crawler-canvas').hidden=true}
 $('#crawler-restart').onclick=openCrawler
 $('#crawler-pause').onclick=()=>{
  const s=crawler;if(!s||s.done)return
