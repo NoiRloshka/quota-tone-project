@@ -254,7 +254,7 @@ function save(name,text){const a=document.createElement('a');a.href=URL.createOb
 function csvCell(value){let s=String(value??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
 $('#report').onclick=()=>{try{let {id,account,rows}=relevant();let lines=[['Счёт',id],['Оценка счёта',account.risk_score],['Примечание','Подсказка аналитику, не обвинение'],[],['transaction_id','timestamp','sender_account','receiver_account','amount','risk_score','reasons'],...rows.map(r=>[r.transaction_id,r.timestamp,r.sender_account,r.receiver_account,r.amount,r.risk_score,r.reasons.join('; ')])];save('account-report.csv','\ufeff'+lines.map(line=>line.map(csvCell).join(',')).join('\r\n'))}catch(e){alert(e.message)}};
 let assistantTarget=null,assistantStatus={provider:'ollama',ready:false,reason:'unavailable'},assistantBusy=false,offlineSnapshot=false
-let chatMessages=[],chatRefs=[],chatBusy=false,chatThread=newThreadId(),mentionFromText=false,activeSpider=null
+let chatMessages=[],chatRefs=[],chatBusy=false,chatThread=newThreadId(),mentionFromText=false,activeSpider=null,chatPresentation=null,chatRevealTimer=0,chatRevealId=0,chatSilkFrame=0
 function newThreadId(){return 'trace-'+Date.now()+'-'+Math.random().toString(36).slice(2)}
 function chatReady(){return !offlineSnapshot&&['ollama','remote'].includes(assistantStatus.provider)&&assistantStatus.ready&&assistantStatus.chat_supported===true}
 function paintAssistantStatus(){
@@ -266,10 +266,10 @@ function paintAssistantStatus(){
  $('#assistant-help').hidden=s.ready||offlineSnapshot||['openai','remote'].includes(s.provider)
  $('#refresh-ai').hidden=offlineSnapshot
  $('#chat-send').disabled=!data||chatBusy||assistantBusy
- const canCancel=chatBusy&&activeSpider?.handedOff&&!activeSpider.answer&&!activeSpider.cancelled&&activeSpider.thread===chatThread
+ const canCancel=chatBusy&&!!chatPresentation
  $('#chat-new').disabled=chatBusy&&!canCancel
- $('#chat-new').textContent=canCancel?'Отменить обзор':'Новый чат'
- $('#chat-hint').textContent=chatBusy?'Модель готовит ответ…':chatReady()?(s.provider==='remote'?'Удалённо: вопрос и выборка фактов отправятся на Mac участника. Ответ — черновик.':'Локально на вашем компьютере. Ответ — черновик, не решение.'):'Доступны локальные сводки и подсказки без ИИ. Для свободного диалога '+(offlineSnapshot?'запустите Trace с Ollama.':s.provider==='remote'?'подключите Trace AI.':'подключите Ollama.')
+ $('#chat-new').textContent=canCancel?'Отменить ответ':'Новый чат'
+ $('#chat-hint').textContent=chatBusy?(chatPresentation?.shown?'Ответ появляется по мере готовности…':'Готовим ответ…'):chatReady()?(s.provider==='remote'?'Удалённо: вопрос и выборка фактов отправятся на Mac участника. Ответ — черновик.':'Локально на вашем компьютере. Ответ — черновик, не решение.'):'Доступны локальные сводки и подсказки без ИИ. Для свободного диалога '+(offlineSnapshot?'запустите Trace с Ollama.':s.provider==='remote'?'подключите Trace AI.':'подключите Ollama.')
 }
 async function refreshAssistantStatus(){
  if(offlineSnapshot)return
@@ -365,21 +365,128 @@ function chatAnswerHTML(text,refs={}){
   return ref?`<button type="button" class="chat-citation" ${ref.kind==='transaction'?'data-tx':'data-acc'}="${esc(ref.id)}" title="Открыть ${ref.kind==='transaction'?'операцию':'счёт'}">${esc(ref.id)}</button>`:'<span class="unverified-ref" title="Ссылка отсутствует в переданных фактах">неподтверждённая ссылка</span>'
  }).join('')
 }
-function spiderWeaveGlyph(){
- return '<span class="spider-weave-glyph" aria-hidden="true">'+Array.from({length:10},(_,i)=>'<i style="--leg:'+i+'"></i>').join('')+'<b></b></span>'
+// A complete word (with its following whitespace) is the atomic reveal unit.
+// Never expose a half-generated E/A reference or invent text while waiting.
+function revealUnits(text,complete=false){
+ return String(text||'').match(complete?/\S+\s*|\s+/g:/\S+\s+|^\s+/g)||[]
+}
+function revealHTML(text,m){return m.error?esc(text):chatAnswerHTML(text,m.refs)}
+function chatSource(m){
+ return m.error?'Не удалось получить ответ':m.local?'Локальная сводка · без ИИ':m.model?'ИИ · '+m.model+' · черновик':'Ожидаем ответ…'
+}
+function chatProgress(m){
+ return m.stopped?'Ответ остановлен':m.finished?'Ответ готов':m.waiting?'Модель занята · ждём…':!m.text?'Готовит ответ…':m.spiderReply?'Плетёт ответ…':'Пишет ответ…'
 }
 function renderChat(){
  const log=$('#chat-log')
  if(!chatMessages.length){
   log.innerHTML='<div class="chat-empty"><span class="chat-avatar">✦</span><h2>Что хотите выяснить?</h2><p>Спросите о риске, причинах и переводах. Добавьте другие операции или счета через @, чтобы сравнить их.</p></div>'
- }else log.innerHTML=chatMessages.map(m=>m.role==='user'?`<div class="chat-turn user-turn"><div class="chat-user"><div class="chat-text">${esc(m.text)}</div>${m.refs?.length?`<div class="chat-turn-refs">${m.refs.map(x=>`<button type="button" class="chat-citation" ${x.kind==='transaction'?'data-tx':'data-acc'}="${esc(x.id)}">${esc(x.id)}</button>`).join('')}</div>`:''}<small>${esc(m.context||'')}</small></div></div>`:`<div class="chat-turn model-turn ${m.weave?'spider-weave':''}"><span class="chat-avatar">✦</span><div class="chat-model">${m.weave?spiderWeaveGlyph():''}<small>${m.error?'Не удалось получить ответ':m.local?'Локальная сводка · без ИИ':'ИИ · '+esc(m.model||'Ollama')+' · черновик'}</small><div class="chat-text">${m.error?esc(m.text):chatAnswerHTML(m.text,m.refs)}</div>${m.truncated?'<small>Ответ достиг лимита длины. Можно задать уточняющий вопрос.</small>':''}</div></div>`).join('')
- if(chatBusy)log.insertAdjacentHTML('beforeend','<div class="chat-turn model-turn"><span class="chat-avatar">✦</span><div class="ai-loading"><span class="loading-dot"></span>Готовлю ответ…</div></div>')
- for(const m of chatMessages)m.weave=false
+ }else log.innerHTML=chatMessages.map(m=>m.role==='user'?`<div class="chat-turn user-turn"><div class="chat-user"><div class="chat-text">${esc(m.text)}</div>${m.refs?.length?`<div class="chat-turn-refs">${m.refs.map(x=>`<button type="button" class="chat-citation" ${x.kind==='transaction'?'data-tx':'data-acc'}="${esc(x.id)}">${esc(x.id)}</button>`).join('')}</div>`:''}<small>${esc(m.context||'')}</small></div></div>`:`<div class="chat-turn model-turn ${m.spiderReply?'woven-turn':''}" data-reveal-id="${m.id||''}">${m.spiderReply?'<div class="weave-avatar"><canvas class="weave-ghost" width="176" height="164" aria-hidden="true"></canvas></div><canvas class="weave-silk" aria-hidden="true"></canvas>':'<span class="chat-avatar">✦</span>'}<div class="chat-model"><small class="chat-source">${esc(chatSource(m))}</small><div class="chat-progress" role="status" ${!m.id||m.finished&&!m.stopped?'hidden':''}>${esc(chatProgress(m))}</div><div class="chat-text ${m.id&&!m.finished?'revealing':''}" ${m.id&&!m.finished?'aria-live="off"':''}>${revealHTML(m.id?m.shown:m.text,m)}</div><small class="chat-limit" ${!m.truncated||!m.finished?'hidden':''}>Ответ достиг лимита длины. Можно задать уточняющий вопрос.</small></div></div>`).join('')
+ if(chatBusy&&!chatPresentation)log.insertAdjacentHTML('beforeend','<div class="chat-turn model-turn"><span class="chat-avatar">✦</span><div class="ai-loading"><span class="loading-dot"></span>Готовлю ответ…</div></div>')
  $('#chat-starters').hidden=chatMessages.length>0
+ log.setAttribute('aria-busy',chatBusy?'true':'false')
  log.scrollTop=log.scrollHeight
+ for(const m of chatMessages)if(m.spiderReply)paintWeaveGhost(chatTurn(m)?.querySelector('.weave-ghost'),0,false)
+ if(chatPresentation)startSilkAnimation()
+}
+function chatTurn(m){return $('#chat-log').querySelector('[data-reveal-id="'+m.id+'"]')}
+function stopChatPresentation(){
+ if(chatRevealTimer)clearTimeout(chatRevealTimer);chatRevealTimer=0
+ if(chatSilkFrame)cancelAnimationFrame(chatSilkFrame);chatSilkFrame=0
+ if(chatPresentation){chatPresentation.abort?.abort();chatPresentation=null}
+}
+function beginChatPresentation({spider=false,abort=null}={}){
+ stopChatPresentation()
+ const m={role:'assistant',id:++chatRevealId,text:'',shown:'',refs:{},complete:false,finished:false,spiderReply:spider,abort}
+ chatPresentation=m;chatMessages.push(m);chatBusy=true
+ renderChat();paintAssistantStatus();return m
+}
+function acceptChatText(m,result,complete=false){
+ if(chatPresentation!==m)return
+ const next=complete?String(result.text||'').trim():String(result.text||'').trimStart()
+ // The server trims its final string. A trailing blank already on screen
+ // must not cause the entire answer to be woven again.
+ if(complete&&m.shown.trimEnd()===next)m.shown=next
+ const reset=!next.startsWith(m.shown)||!!m.local!==!!result.local||!!m.error!==!!result.error||JSON.stringify(m.refs)!==JSON.stringify(result.refs||{})
+ Object.assign(m,{waiting:false,text:next,refs:result.refs||{},model:result.model,local:!!result.local,error:!!result.error,truncated:!!result.truncated,complete})
+ if(reset){m.shown='';renderChat()}
+ else{
+  const turn=chatTurn(m)
+  if(turn){turn.querySelector('.chat-source').textContent=chatSource(m);turn.querySelector('.chat-progress').textContent=chatProgress(m)}
+ }
+ scheduleChatReveal()
+}
+function scheduleChatReveal(){
+ if(!chatPresentation||chatRevealTimer)return
+ const backlog=chatPresentation.text.length-chatPresentation.shown.length
+ chatRevealTimer=setTimeout(revealChatTick,backlog>650?22:backlog>250?30:43)
+}
+function revealChatTick(){
+ chatRevealTimer=0
+ const m=chatPresentation;if(!m)return
+ const remaining=m.text.slice(m.shown.length),units=revealUnits(remaining,m.complete)
+ // Faster when a large response is buffered; slow streaming stays at model speed.
+ const count=matchMedia('(prefers-reduced-motion: reduce)').matches?units.length:1
+ const chunk=units.slice(0,count).join('')
+ if(chunk){
+  const log=$('#chat-log'),nearBottom=log.scrollHeight-log.scrollTop-log.clientHeight<85
+  m.shown+=chunk
+  const el=chatTurn(m)?.querySelector('.chat-text')
+  if(el){
+   for(const unit of units.slice(0,count)){
+    const word=unit.trimEnd(),space=unit.slice(word.length)
+    el.insertAdjacentHTML('beforeend',(word?'<span class="woven-word">'+revealHTML(word,m)+'</span>':'')+esc(space))
+   }
+  }
+  if(nearBottom)log.scrollTop=log.scrollHeight
+ }
+ if(m.complete&&m.shown===m.text){
+  m.finished=true;chatPresentation=null;chatBusy=false
+  if(activeSpider?.message===m)activeSpider.revealDone=true
+  // Keep the last word's animation and all clickable references intact.
+  const turn=chatTurn(m)
+  if(chatSilkFrame)cancelAnimationFrame(chatSilkFrame);chatSilkFrame=0
+  if(turn){
+   const el=turn.querySelector('.chat-text');el.classList.remove('revealing');el.removeAttribute('aria-live')
+   turn.querySelector('.chat-progress').textContent='Ответ готов';turn.querySelector('.chat-progress').hidden=true
+   turn.querySelector('.chat-limit').hidden=!m.truncated
+   const silk=turn.querySelector('.weave-silk');if(silk)silk.getContext('2d')?.clearRect(0,0,silk.width,silk.height)
+   paintWeaveGhost(turn.querySelector('.weave-ghost'),0,false)
+  }
+  $('#chat-log').setAttribute('aria-busy','false');paintAssistantStatus();return
+ }
+ if(units.length>count)scheduleChatReveal()
+}
+async function readChatStream(payload,signal,handle){
+ let response
+ // A second tab may still hold the local model. Retry only before a stream
+ // starts, never resend a request after any model output has been received.
+ for(let attempt=0;attempt<9;attempt++){
+  response=await fetch('/chat-stream',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal})
+  if(response.status!==429||attempt===8)break
+  await response.body?.cancel()
+  handle({type:'waiting'})
+  await new Promise((resolve,reject)=>{
+   const stop=()=>{clearTimeout(timer);reject(new DOMException('Отменено','AbortError'))}
+   const timer=setTimeout(()=>{signal?.removeEventListener('abort',stop);resolve()},1000+attempt*150)
+   if(signal?.aborted)stop();else signal?.addEventListener('abort',stop,{once:true})
+  })
+ }
+ if(!response.ok){const r=await response.json();throw Error(r.error||'Модель недоступна')}
+ const reader=response.body.getReader(),decoder=new TextDecoder()
+ let buffer=''
+ const dispatch=line=>{if(!line.trim())return;const event=JSON.parse(line);if(event.type==='error')throw Error(event.error);handle(event)}
+ try{
+  for(;;){const {done,value}=await reader.read();if(done)break
+   buffer+=decoder.decode(value,{stream:true});let nl
+   while((nl=buffer.indexOf('\n'))>=0){dispatch(buffer.slice(0,nl));buffer=buffer.slice(nl+1)}
+  }
+  buffer+=decoder.decode();dispatch(buffer)
+ }finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
 }
 function resetChat(clearServer=false,keepSpider=false){
  if(!keepSpider)cancelSpiderRun()
+ stopChatPresentation()
  const previous=chatThread;chatThread=newThreadId();chatRefs=[];chatMessages=[];chatBusy=false
  $('#chat-input').value='';$('#mention-picker').hidden=true;mentionFromText=false
  if(clearServer&&data?.session&&!offlineSnapshot)post('/chat-clear',{session:data.session,thread:previous}).catch(()=>{})
@@ -419,20 +526,38 @@ async function sendChat(question){
  const context=$('#assistant-context').textContent||'Выбранный счёт'
  const payload={session:data.session,thread,question,mentions:refs,account:$('#account').value,provider:assistantStatus.provider,consent:true,...(assistantTarget||{})}
  chatMessages.push({role:'user',text:question,refs:[...refs],context});chatMessages=chatMessages.slice(-24)
+ const abort=new AbortController(),m=beginChatPresentation({abort})
+ const current=()=>data===snapshot&&thread===chatThread&&chatPresentation===m
+ $('#chat-input').value='';$('#mention-picker').hidden=true;mentionFromText=false;renderAttachments()
  if(!chatReady()){
-  chatMessages.push({role:'assistant',...localChatAnswer(question,refs,assistantRows().rows)})
-  $('#chat-input').value='';$('#mention-picker').hidden=true;mentionFromText=false;renderAttachments();renderChat();paintAssistantStatus();return
+  acceptChatText(m,localChatAnswer(question,refs,assistantRows().rows),true);return
  }
- chatBusy=true;$('#chat-input').value='';$('#mention-picker').hidden=true;mentionFromText=false;renderAttachments();renderChat();paintAssistantStatus()
  try{
-  const result=await post('/chat',payload)
-  if(data!==snapshot||thread!==chatThread)return
-  chatMessages.push({role:'assistant',text:result.text,model:result.model,refs:result.refs,truncated:result.truncated})
- }catch(e){if(data===snapshot&&thread===chatThread)chatMessages.push({role:'assistant',error:true,text:e.message+' Ваш вопрос остался в диалоге. Проверьте подключение и повторите.'})}
- finally{if(data===snapshot&&thread===chatThread){chatBusy=false;renderChat();paintAssistantStatus()}}
+  if(payload.provider==='ollama'){
+   let partial=null,finished=false
+   await readChatStream(payload,abort.signal,event=>{
+    if(!current())return
+    if(event.type==='waiting'){m.waiting=true;const status=chatTurn(m)?.querySelector('.chat-progress');if(status)status.textContent=chatProgress(m)}
+    if(event.type==='start'){partial={text:'',model:event.model,refs:event.refs};acceptChatText(m,partial)}
+    if(event.type==='delta'&&partial){partial.text+=event.text;acceptChatText(m,partial)}
+    if(event.type==='done'){finished=true;acceptChatText(m,event.result,true)}
+   })
+   if(!finished&&current())throw Error('Ответ не завершён.')
+  }else{
+   const result=await post('/chat',payload,abort.signal)
+   if(current())acceptChatText(m,result,true)
+  }
+ }catch(e){if(current())acceptChatText(m,{error:true,text:e.message+' Ваш вопрос остался в диалоге. Проверьте подключение и повторите.'},true)}
+
 }
 $('#chat-form').onsubmit=e=>{e.preventDefault();sendChat($('#chat-input').value)}
-$('#chat-new').onclick=()=>resetChat(true)
+$('#chat-new').onclick=()=>{
+ const m=chatPresentation
+ if(!m){resetChat(true);return}
+ if(activeSpider?.message===m)cancelSpiderRun()
+ stopChatPresentation();m.finished=true;m.stopped=true;m.text=m.shown;chatBusy=false
+ renderChat();paintAssistantStatus()
+}
 $('#mention-add').onclick=()=>openMentions()
 $('#mention-close').onclick=()=>{$('#mention-picker').hidden=true;mentionFromText=false;$('#chat-input').focus()}
 $('#mention-search').oninput=renderMentions
@@ -448,7 +573,7 @@ $('#chat-input').onkeydown=e=>{
  if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(!$('#mention-picker').hidden){const first=$('#mention-results').querySelector('.mention-option');if(first)addMention(first.dataset.mentionKind,first.dataset.mentionId)}else sendChat($('#chat-input').value)}
 }
 $('#summary').onclick=()=>{try{const {title,rows}=assistantRows();const top=rows.slice(0,3);$('#summary-result').innerHTML=`<b>Локальная сводка</b><p>${esc(title)} · ${rows.length} перев. ${top.map(r=>`<button class="text-link" data-tx="${esc(r.transaction_id)}">${esc(r.transaction_id)}</button> (${r.risk_score}/100): ${esc(plainReason(r.reasons[0]))}`).join('. ')}.</p><small>По правилам, без языковой модели. Проверьте исходные операции.</small>`}catch(e){alert(e.message)}};
-async function post(path,body){let r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),result=await r.json();if(!r.ok)throw Error(result.error);return result}
+async function post(path,body,signal){let r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal}),result=await r.json();if(!r.ok)throw Error(result.error);return result}
 $('#refresh-ai').onclick=refreshAssistantStatus
 $('#ai-summary').onclick=async()=>{
  const context=data,chosen=$('#account').value,target=assistantTarget
@@ -1084,6 +1209,7 @@ function crawlerReset(){
  if(crawler&&!crawler.handedOff){crawler.cancelled=true;crawler.abort?.abort()}
 
  crawler=null
+ $('#crawler').classList.remove('crawler-handoff')
  $('#crawler-lines').innerHTML=''
  $('#crawler-findings').innerHTML=''
  $('#crawler-pop').hidden=true
@@ -1276,14 +1402,17 @@ function crawlerDrawSpider(s,dt,stageRect,paper,stage,geo){
  body.vx+=(crawlerClamp(dx/Math.max(1,dt),-1.1,1.1)-body.vx)*velMix
  body.vy+=(crawlerClamp(dy/Math.max(1,dt),-1.1,1.1)-body.vy)*velMix
  crawlerStepFeet(s.feet,x,s.y,angle,body.vx,body.vy,dt,size,inspecting)
+ drawGhostRobot(g,s.feet,x,y,angle,bob,size,paper.scrollTop,s.flash,inspecting)
+}
+function drawGhostRobot(g,feet,x,y,angle,bob,size,scrollTop,flash,inspecting){
  // The delicate lattice between feet echoes the original Ghost animation.
  g.lineWidth=.65;g.strokeStyle='rgba(60,55,80,.19)'
  for(let k=0;k<10;k+=2){
-  const a=s.feet[k],b=s.feet[(k+3)%10]
-  g.beginPath();g.moveTo(a.x,a.y-paper.scrollTop-a.lift);g.lineTo(b.x,b.y-paper.scrollTop-b.lift);g.stroke()
+  const a=feet[k],b=feet[(k+3)%10]
+  g.beginPath();g.moveTo(a.x,a.y-scrollTop-a.lift);g.lineTo(b.x,b.y-scrollTop-b.lift);g.stroke()
  }
  for(let k=0;k<10;k++){
-  const f=s.feet[k],ex=f.x,ey=f.y-paper.scrollTop-f.lift,by=y+bob
+  const f=feet[k],ex=f.x,ey=f.y-scrollTop-f.lift,by=y+bob
   const dx=ex-x,dy=ey-by,len=Math.hypot(dx,dy)||1
   const bend=(k<5?1:-1)*Math.max(8*size,45*size-len*.3)
   const jx=(x+ex)/2-dy/len*bend,jy=(by+ey)/2+dx/len*bend-12*size
@@ -1302,11 +1431,60 @@ function crawlerDrawSpider(s,dt,stageRect,paper,stage,geo){
  g.fillStyle=shell;g.beginPath();g.roundRect(-7,-17,14,36,4);g.fill()
  g.shadowBlur=0;g.shadowOffsetY=0
  g.strokeStyle='#38313f';g.lineWidth=.8;g.beginPath();g.roundRect(-6.6,-16.6,13.2,35.2,3.7);g.stroke()
- g.fillStyle=s.flash>0?'#ff8ba1':'#ff5c57';g.shadowColor='#ff5c57';g.shadowBlur=3+inspecting*5+(s.flash>0?4:0)
+ g.fillStyle=flash>0?'#ff8ba1':'#ff5c57';g.shadowColor='#ff5c57';g.shadowBlur=3+inspecting*5+(flash>0?4:0)
  g.beginPath();g.arc(0,-11,2.4,0,Math.PI*2);g.fill();g.shadowBlur=0
- for(let k=0;k<3;k++){g.fillStyle=s.flash>0?'#dacbff':'#ab9ff2';g.fillRect(-3,-2+k*6,6,2)}
+ for(let k=0;k<3;k++){g.fillStyle=flash>0?'#dacbff':'#ab9ff2';g.fillRect(-3,-2+k*6,6,2)}
  g.restore()
 }
+// Same chassis, same ten legs as the document crawler. This time the front
+// pair works the silk while the other feet stay planted beside the answer.
+function paintWeaveGhost(canvas,now,working){
+ if(!canvas?.getContext)return
+ const g=canvas.getContext('2d');if(!g)return
+ const w=canvas.width/2,h=canvas.height/2
+ g.setTransform(2,0,0,2,0,0);g.clearRect(0,0,w,h)
+ const x=w*.5,y=h*.53,size=.39,angle=Math.PI/2,feet=Array.from({length:10},()=>({}))
+ const t=working?now/1000:0,work=working?(.5+.5*Math.sin(t*14)):0
+ crawlerStepFeet(feet,x,y,angle,0,0,16,size,0)
+ if(working)for(const k of [0,5]){const f=feet[k],phase=t*16+k;f.x+=Math.sin(phase)*4;f.y+=Math.cos(phase)*3;f.lift=2+2*Math.sin(phase)}
+ drawGhostRobot(g,feet,x,y,angle,working?Math.sin(t*7)*.45:0,size,0,working&&work>.8?1:0,work)
+}
+function startSilkAnimation(){
+ if(chatSilkFrame||!chatPresentation?.spiderReply||matchMedia('(prefers-reduced-motion: reduce)').matches)return
+ const frame=now=>{
+  chatSilkFrame=0
+  const m=chatPresentation;if(!m?.spiderReply)return
+  const turn=chatTurn(m),avatar=turn?.querySelector('.weave-ghost'),silk=turn?.querySelector('.weave-silk')
+  if(turn&&avatar&&silk&&turn.clientWidth){
+   paintWeaveGhost(avatar,now,true)
+   const log=$('#chat-log'),bounds=turn.getBoundingClientRect(),viewport=log.getBoundingClientRect(),ghost=avatar.getBoundingClientRect()
+   const top=Math.max(0,viewport.top-bounds.top),height=Math.max(1,Math.min(bounds.height-top,viewport.height)),width=turn.clientWidth,scale=Math.min(window.devicePixelRatio||1,2)
+   silk.style.top=top+'px';silk.style.height=height+'px'
+   const cw=Math.ceil(width*scale),ch=Math.ceil(height*scale)
+   if(silk.width!==cw||silk.height!==ch){silk.width=cw;silk.height=ch}
+   const g=silk.getContext('2d')
+   if(g){
+    g.setTransform(scale,0,0,scale,0,0);g.clearRect(0,0,width,height)
+    const word=turn.querySelector('.chat-text')?.lastElementChild,r=word?.getBoundingClientRect()
+    const ax=ghost.left+ghost.width*.69-bounds.left,ay=ghost.top+ghost.height*.53-bounds.top-top
+    // A real curved filament routes to the newest word; its luminous endpoint
+    // dissolves into the word's short CSS ink animation.
+    const bx=r?Math.min(width-4,r.left+r.width*.5-bounds.left):ax+22
+    const by=r?r.bottom-bounds.top-top-2:ay+5
+    if(by>=-6&&by<height+6&&ay>=-30&&ay<height+30){
+     const bend=ax+(bx-ax)*.52,flutter=Math.sin(now/90)*3
+     g.lineCap='round';g.strokeStyle='#a58ace99';g.lineWidth=1.05
+     g.beginPath();g.moveTo(ax,ay);g.bezierCurveTo(bend,ay+flutter,bend,by-6,bx,by);g.stroke()
+     const phase=(now%260)/260;g.strokeStyle='#c7b1ffdf';g.lineWidth=1.6;g.setLineDash([12,Math.max(12,Math.hypot(bx-ax,by-ay))]);g.lineDashOffset=-(Math.hypot(bx-ax,by-ay)+12)*phase
+     g.beginPath();g.moveTo(ax,ay);g.bezierCurveTo(bend,ay+flutter,bend,by-6,bx,by);g.stroke();g.setLineDash([])
+    }
+   }
+  }
+  chatSilkFrame=requestAnimationFrame(frame)
+ }
+ chatSilkFrame=requestAnimationFrame(frame)
+}
+
 function crawlerShowPop(s,stage,stageRect,dt){
  if(!s.popMark)return
  s.popTime+=dt
@@ -1467,17 +1645,12 @@ function spiderFallback(s,reason=''){
  else text+='\n\nОпераций высокого риска не обнаружено. Это не гарантирует отсутствие нарушений.'
  text+='\n\nОценка помогает определить приоритет проверки. Для вывода нужны дополнительные сведения.'
  if(reason)text+='\n\n'+reason
- return {role:'assistant',local:true,text,refs,weave:true}
+ return {role:'assistant',local:true,text,refs}
 }
 function spiderChatUpdate(s){
- if(!s.handedOff||s.dataset!==data||s.thread!==chatThread)return
- const message=s.answer||s.partial
- if(message){
-  const previous=chatMessages.findIndex(m=>m.spiderReply)
-  const item={...message,spiderReply:true,weave:previous<0}
-  if(previous<0)chatMessages.push(item);else chatMessages[previous]=item
- }
- chatBusy=!s.answer;renderChat();paintAssistantStatus()
+ if(!s.handedOff||s.cancelled||s.dataset!==data||s.thread!==chatThread||!s.message)return
+ const result=s.answer||s.partial
+ if(result)acceptChatText(s.message,result,!!s.answer)
 }
 async function spiderPrepareAnswer(s){
  if(!offlineSnapshot)await refreshAssistantStatus()
@@ -1490,37 +1663,36 @@ async function spiderPrepareAnswer(s){
  if(crawler===s)$('#spider-ai-state').textContent='Ollama анализирует факты параллельно'
  const payload={session:s.dataset.session,thread:s.thread,scope:'dataset',question:'Дай краткий обзор всего загруженного файла и показанной сети. Приведи 2–3 проверяемых основания со ссылками на операции. Что проверить первым? Укажи, что это выборка и оценка не доказывает нарушение.',mentions:[],provider:'ollama',consent:true}
  try{
-  const response=await fetch('/chat-stream',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:s.abort.signal})
-  if(!response.ok){const r=await response.json();throw Error(r.error||'Модель недоступна')}
-  const reader=response.body.getReader(),decoder=new TextDecoder()
-  let buffer='',lastPaint=0
-  const handle=line=>{
-   if(!line.trim())return
-   const event=JSON.parse(line)
-   if(event.type==='start')s.partial={role:'assistant',text:'',model:event.model,refs:event.refs}
-   if(event.type==='delta'&&s.partial){s.partial.text+=event.text;if(performance.now()-lastPaint>100){lastPaint=performance.now();spiderChatUpdate(s)}}
-   if(event.type==='done'){s.answer={role:'assistant',...event.result,weave:true};if(crawler===s)$('#spider-ai-state').textContent='Ответ Ollama готов'}
-   if(event.type==='error')throw Error(event.error)
-  }
-  for(;;){const {done,value}=await reader.read();if(done)break
-   if(s.cancelled||s.dataset!==data){await reader.cancel();return}
-   buffer+=decoder.decode(value,{stream:true});let nl
-   while((nl=buffer.indexOf('\n'))>=0){handle(buffer.slice(0,nl));buffer=buffer.slice(nl+1)}
-  }
-  buffer+=decoder.decode();handle(buffer)
-  if(!s.answer)throw Error('Ответ не завершён')
+  await readChatStream(payload,s.abort.signal,event=>{
+   if(s.cancelled||s.dataset!==data)return
+   if(event.type==='waiting'){if(crawler===s)$('#spider-ai-state').textContent='Модель занята · ждём…';if(s.message&&chatPresentation===s.message){s.message.waiting=true;const status=chatTurn(s.message)?.querySelector('.chat-progress');if(status)status.textContent=chatProgress(s.message)}}
+   if(event.type==='start'){s.partial={role:'assistant',text:'',model:event.model,refs:event.refs};if(crawler===s)$('#spider-ai-state').textContent='Ollama анализирует факты параллельно';spiderChatUpdate(s)}
+   if(event.type==='delta'&&s.partial){s.partial.text+=event.text;spiderChatUpdate(s)}
+   if(event.type==='done'){s.answer={role:'assistant',...event.result};if(crawler===s)$('#spider-ai-state').textContent='Ответ Ollama готов';spiderChatUpdate(s)}
+  })
+  if(!s.answer&&!s.cancelled)throw Error('Ответ не завершён')
  }catch(e){if(!s.cancelled&&s.dataset===data){assistantStatus={...assistantStatus,ready:false,reason:'generation_failed'};s.answer=spiderFallback(s,'Ответ Ollama не завершён. Можно повторить запрос в чате.');if(crawler===s)$('#spider-ai-state').textContent='Ollama не завершила ответ · сводка по правилам'}}
  spiderChatUpdate(s)
 }
 function spiderHandoff(s){
  if(s.handedOff||s.cancelled||s.dataset!==data)return
- s.handedOff=true;closeCrawler()
+ s.handedOff=true;crawlerCancelFrame()
  resetChat(false,true);chatThread=s.thread
  setAssistantTarget({scope:'dataset'})
  chatMessages=[{role:'user',text:'Разбери загруженный файл и связанную сеть операций.',context:'Весь файл',refs:[]}]
- chatBusy=!s.answer
  navigate('assistant')
- spiderChatUpdate(s);$('#chat-log').scrollTop=0
+ const dlg=$('#crawler'),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
+ const arrive=()=>{
+  if(s.cancelled||s.dataset!==data||s.thread!==chatThread)return
+  if(crawler===s)closeCrawler()
+  dlg.classList.remove('crawler-handoff')
+  $('#assistant-panel').classList.remove('assistant-arrive')
+  if(!reduced){void $('#assistant-panel').offsetWidth;$('#assistant-panel').classList.add('assistant-arrive')}
+  s.message=beginChatPresentation({spider:true,abort:s.abort})
+  spiderChatUpdate(s);$('#chat-log').scrollTop=0
+ }
+ if(reduced||!dlg.open)arrive()
+ else{dlg.classList.add('crawler-handoff');setTimeout(arrive,360)}
 }
 function crawlerFrame(now){
  const s=crawler;if(!s||s.done||s.paused||!$('#crawler').open)return
@@ -1575,6 +1747,7 @@ function crawlerFrame(now){
 }
 function openCrawler(){
  if(!data||!data.rows.length)return
+ if(chatBusy)resetChat()
  cancelSpiderRun();crawlerReset()
  const plan=investigationPlan(data),dlg=$('#crawler')
  $('#crawler-doc-caption').textContent=$('#filename').textContent+' · '+plan.lines.length+' строк в выборке'
