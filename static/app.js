@@ -24,7 +24,7 @@ document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>navigate(b.dat
 // Capture before controls rerender; keyboard clicks originate at the centre.
 document.addEventListener('click',e=>{
  const button=e.target.closest('button')
- if(!button||button.disabled||!button.matches('.primary,.outline,.nav,.priority-row,.risk-filters button,.distribution-item,.pagination button,#theme,.entry,.episode-row')||matchMedia('(prefers-reduced-motion: reduce)').matches)return
+ if(!button||button.disabled||!button.matches('.primary,.outline,.nav,.priority-row,.risk-filters button,.distribution-item,.pagination button,#theme,.entry,.episode-row,.crawler-entry,.crawler-finding')||matchMedia('(prefers-reduced-motion: reduce)').matches)return
  const rect=button.getBoundingClientRect(),x=e.detail?e.clientX-rect.left:rect.width/2,y=e.detail?e.clientY-rect.top:rect.height/2
  const size=2*Math.hypot(Math.max(x,rect.width-x),Math.max(y,rect.height-y))
  const ripple=document.createElement('i');ripple.className='click-ripple';ripple.setAttribute('aria-hidden','true')
@@ -1029,7 +1029,226 @@ function setBusy(busy){
  for(const id of ['choose-file','demo','case-data','replace-data','file'])$('#'+id).disabled=busy
  $('#dropzone').setAttribute('aria-busy',String(busy))
 }
+// Ghost crawler: a visual replay of results already produced by the real engine.
+// The document is generated from CSV rows; no PDF ingestion or new risk model.
+function crawlerPlan(rows,maxTargets=12){
+ const ordered=[...rows].sort((a,b)=>a.timestamp.localeCompare(b.timestamp)||a.transaction_id.localeCompare(b.transaction_id))
+ const high=ordered.filter(r=>r.risk_score>=70)
+ let targets
+ if(high.length){
+  const n=Math.min(maxTargets,high.length)
+  targets=Array.from({length:n},(_,i)=>high[n===1?0:Math.round(i*(high.length-1)/(n-1))])
+ }else{
+  const n=Math.min(6,maxTargets,ordered.length)
+  targets=[...ordered].sort((a,b)=>b.risk_score-a.risk_score||a.timestamp.localeCompare(b.timestamp)).slice(0,n).sort((a,b)=>a.timestamp.localeCompare(b.timestamp)||a.transaction_id.localeCompare(b.transaction_id))
+ }
+ const targetIds=new Set(targets.map(r=>r.transaction_id)),visible=new Set(targetIds)
+ for(let i=0;i<ordered.length;i++)if(targetIds.has(ordered[i].transaction_id)){
+  if(i>0)visible.add(ordered[i-1].transaction_id)
+  if(i+1<ordered.length)visible.add(ordered[i+1].transaction_id)
+ }
+ return {targets,lines:ordered.filter(r=>visible.has(r.transaction_id)),highCount:high.length,highAmount:high.reduce((sum,r)=>sum+r.amount,0),total:ordered.length}
+}
+let crawler=null
+$('#open-crawler .crawler-entry-icon').innerHTML='<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 17 9 12 5 14M15 20 7 18 4 21M15 23 7 26 5 30M17 26 12 32 12 36M24 17 31 12 35 14M25 20 33 18 36 21M25 23 33 26 35 30M23 26 28 32 28 36"/><ellipse cx="20" cy="23" rx="6" ry="9" fill="currentColor" stroke="none"/><circle cx="20" cy="12" r="4" fill="currentColor" stroke="none"/><path d="M18.5 11h3" stroke="var(--paper)" stroke-width="1.5"/></svg>'
+function crawlerCancelFrame(){
+ if(crawler?.raf){cancelAnimationFrame(crawler.raf);crawler.raf=0}
+}
+function crawlerReset(){
+ crawlerCancelFrame()
+ crawler=null
+ $('#crawler-lines').innerHTML=''
+ $('#crawler-findings').innerHTML=''
+ $('#crawler-pop').hidden=true
+}
+function closeCrawler(){
+ crawlerReset()
+ if($('#crawler').open)$('#crawler').close()
+}
+function crawlerCards(items){
+ return items.map(r=>`<button class="crawler-finding ${r.risk_score>=70?'high':''}" data-crawl-tx="${esc(r.transaction_id)}"><b>${esc(r.transaction_id)}</b><strong>${money(r.amount)}</strong><small>${esc(r.sender_account)} → ${esc(r.receiver_account)}</small><span class="found-score">${esc(r.risk_level)} риск · ${r.risk_score}/100</span><small>${esc(plainReason(r.reasons[0]))}</small></button>`).join('')
+}
+function crawlerReport(){
+ const s=crawler;if(!s)return
+ const count=s.index,limit=s.plan.targets.length
+ $('#crawler-progress').max=Math.max(1,limit);$('#crawler-progress').value=count
+ $('#crawler-progress-label').textContent=`Показано ${count} из ${limit} операций обзора`
+ $('#crawler-state').textContent=s.done?'Обзор завершён':s.paused?'Обзор на паузе':'Паук просматривает выписку'
+ $('#crawler-findings').innerHTML=count?crawlerCards(s.plan.targets.slice(s.done?0:Math.max(0,count-3),count).reverse()):'<p class="crawler-disclaimer">Здесь появятся операции, на которых остановится паук.</p>'
+ $('#crawler-pause').textContent=s.paused?'Продолжить':'Пауза'
+ for(const id of ['crawler-pause','crawler-speed-wrap','crawler-skip'])$('#'+id).hidden=s.done
+ for(const id of ['crawler-results','crawler-restart','crawler-pdf'])$('#'+id).hidden=!s.done
+}
+function crawlerComplete(){
+ const s=crawler;if(!s)return
+ crawlerCancelFrame()
+ for(const r of s.plan.targets){
+  const line=s.elements.get(r.transaction_id)
+  line?.classList.remove('scanning')
+  line?.classList.add('seen')
+  if(r.risk_score>=70)line?.classList.add('found')
+ }
+ s.index=s.plan.targets.length;s.done=true;s.paused=false
+ $('#crawler-pop').hidden=true
+ crawlerReport()
+}
+function crawlerPoint(mark,stageRect){
+ const r=mark.getBoundingClientRect()
+ return {x:r.left+r.width/2-stageRect.left,y:r.top+r.height/2-stageRect.top}
+}
+function crawlerDrawSpider(s,dt,stageRect,paper){
+ const cv=$('#crawler-canvas'),w=cv.clientWidth,h=cv.clientHeight,dpr=Math.min(window.devicePixelRatio||1,2)
+ if(!w||!h)return
+ const cw=Math.round(w*dpr),ch=Math.round(h*dpr)
+ if(cv.width!==cw||cv.height!==ch){cv.width=cw;cv.height=ch}
+ const g=cv.getContext('2d');if(!g)return
+ g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h)
+ const {x,y}=s,sy=paper.scrollTop,docY=y+sy,dx=x-s.body.x,dy=docY-s.body.y
+ const size=w<430?.72:1,speed=Math.hypot(dx,dy)
+ if(speed>.25){let delta=Math.atan2(dy,dx)+Math.PI/2-s.body.angle;delta=Math.atan2(Math.sin(delta),Math.cos(delta));s.body.angle+=delta*Math.min(.25,dt/75)}
+ s.body.x=x;s.body.y=docY
+ const angle=s.body.angle
+ // Previously identified amounts stay connected to the spider by delicate threads.
+ for(const r of s.plan.targets.slice(Math.max(0,s.index-5),s.index)){
+  const mark=s.elements.get(r.transaction_id)?.querySelector('mark');if(!mark)continue
+  const p=crawlerPoint(mark,stageRect)
+  if(p.y<-20||p.y>h+20)continue
+  g.strokeStyle='rgba(122,94,158,.37)';g.lineWidth=.85
+  g.beginPath();g.moveTo(x,y);g.quadraticCurveTo((x+p.x)/2,(y+p.y)/2+10,p.x,p.y);g.stroke()
+ }
+ // Eight articulated legs. Each foot anchors to a position in document space
+ // until the body moves far enough that the leg takes another step.
+ let moving=s.feet.filter(f=>f.t<1).length
+ for(let i=0;i<8;i++){
+  const side=i<4?-1:1,k=i%4
+  const a=angle-Math.PI/2+side*(.5+k*.67),radius=(42+Math.sin(k*1.4)*12+k*3)*size
+  const tx=x+Math.cos(a)*radius+Math.max(-9,Math.min(9,dx)),ty=docY+Math.sin(a)*radius+Math.max(-9,Math.min(9,dy))
+  const f=s.feet[i]
+  if(f.x===undefined){f.x=tx;f.y=ty;f.t=1}
+  if(f.t>=1&&moving<4&&Math.hypot(tx-f.x,ty-f.y)>21*size){f.fx=f.x;f.fy=f.y;f.tx=tx;f.ty=ty;f.t=0;moving++}
+  let lift=0
+  if(f.t<1){
+   f.t=Math.min(1,f.t+dt/105)
+   const ease=f.t*f.t*(3-2*f.t);f.x=f.fx+(f.tx-f.fx)*ease;f.y=f.fy+(f.ty-f.fy)*ease
+   lift=Math.sin(f.t*Math.PI)*11*size
+  }
+  // A fast scroll cannot stretch an articulated leg across the page.
+  const stretch=Math.hypot(f.x-x,f.y-docY),maxReach=radius+20*size
+  if(stretch>maxReach){
+   f.x=x+(f.x-x)*maxReach/stretch;f.y=docY+(f.y-docY)*maxReach/stretch
+   f.t=1
+  }
+  const ex=f.x,ey=f.y-sy-lift,vx=ex-x,vy=ey-y,d=Math.hypot(vx,vy)||1
+  const bend=side*Math.max(6*size,24*size-d*.20),jx=x+vx*.48-vy/d*bend,jy=y+vy*.48+vx/d*bend-7*size
+  const j2x=(jx+ex)/2,j2y=(jy+ey)/2-4*size
+  g.lineCap='round';g.lineJoin='round'
+  g.strokeStyle='rgba(45,37,53,.16)';g.lineWidth=4*size
+  g.beginPath();g.moveTo(x+2,y+3);g.lineTo(jx+2,jy+3);g.lineTo(j2x+2,j2y+3);g.lineTo(ex+2,ey+3);g.stroke()
+  g.strokeStyle='#2d2636';g.lineWidth=2.3*size
+  g.beginPath();g.moveTo(x,y);g.lineTo(jx,jy);g.stroke()
+  g.lineWidth=1.5*size;g.beginPath();g.moveTo(jx,jy);g.lineTo(j2x,j2y);g.lineTo(ex,ey);g.stroke()
+  g.fillStyle='#493853';g.beginPath();g.arc(jx,jy,2.2*size,0,Math.PI*2);g.fill()
+  g.fillStyle='#352a41';g.beginPath();g.arc(ex,ey,1.5*size,0,Math.PI*2);g.fill()
+ }
+ g.save();g.translate(x,y);g.rotate(angle);g.scale(size,size)
+ g.shadowColor='#271a3a55';g.shadowBlur=7;g.shadowOffsetY=3
+ g.fillStyle='#221b2b';g.beginPath();g.ellipse(0,7,9,14,0,0,Math.PI*2);g.fill();g.beginPath();g.ellipse(0,-9,7.5,8.5,0,0,Math.PI*2);g.fill()
+ g.shadowBlur=0;g.shadowOffsetY=0
+ g.strokeStyle='#7863a9';g.lineWidth=1.2;g.beginPath();g.ellipse(0,7,6.1,10.5,0,0,Math.PI*2);g.stroke()
+ g.fillStyle='#c8b2ff';g.fillRect(-2,3,4,2);g.fillRect(-2,9,4,2)
+ // The two tiny sensor lights turn coral when a high-risk amount is found.
+ g.fillStyle=s.flash>0?'#f76c8b':'#d6baff';g.beginPath();g.arc(-2.8,-12,1.7,0,Math.PI*2);g.arc(2.8,-12,1.7,0,Math.PI*2);g.fill()
+ g.restore()
+}
+function crawlerFrame(now){
+ const s=crawler;if(!s||s.done||s.paused||!$('#crawler').open)return
+ s.raf=0
+ if(data!==s.dataset){closeCrawler();return}
+ const speed=Number($('#crawler-speed').value)||1
+ const dt=Math.min(50,Math.max(1,now-(s.last||now-16)))*speed;s.last=now
+ const stage=$('#crawler-stage'),paper=$('#crawler-paper'),stageRect=stage.getBoundingClientRect()
+ const r=s.plan.targets[s.index],line=r&&s.elements.get(r.transaction_id)
+ if(!r||!line){crawlerComplete();return}
+ const mark=line.querySelector('mark')
+ line.classList.add('scanning')
+ const targetScroll=Math.max(0,Math.min(paper.scrollHeight-paper.clientHeight,mark.getBoundingClientRect().top-paper.getBoundingClientRect().top+paper.scrollTop-paper.clientHeight*.43))
+ paper.scrollTop+=(targetScroll-paper.scrollTop)*Math.min(.48,dt/160)
+ const p=crawlerPoint(mark,stageRect),w=stage.clientWidth,h=stage.clientHeight
+ const tx=Math.max(24,Math.min(w-24,p.x)),ty=Math.max(24,Math.min(h-22,p.y-20))
+ const deltaX=tx-s.x,deltaY=ty-s.y,d=Math.hypot(deltaX,deltaY)
+ const travel=Math.min(d,dt*(.26+Math.min(d,150)*.0028))
+ if(d>.1){s.x+=deltaX/d*travel;s.y+=deltaY/d*travel}
+ s.age+=dt
+ if(d<10&&Math.abs(targetScroll-paper.scrollTop)<12)s.hold+=dt;else s.hold=0
+ s.flash=Math.max(0,s.flash-dt)
+ crawlerDrawSpider(s,dt,stageRect,paper)
+ if(s.popMark){
+  const pop=crawlerPoint(s.popMark,stageRect),el=$('#crawler-pop')
+  el.style.left=Math.max(82,Math.min(w-82,pop.x))+'px';el.style.top=Math.max(45,pop.y-25)+'px'
+  s.popTime-=dt
+  if(s.popTime<=0){el.hidden=true;s.popMark=null}
+ }
+ // Do not let a very long line or an unusual viewport stall the animation.
+ if(s.hold>=180||s.age>=1550){
+  line.classList.remove('scanning');line.classList.add('seen')
+  if(r.risk_score>=70){
+   line.classList.add('found');s.flash=550
+   const el=$('#crawler-pop');el.hidden=true;el.textContent=money(r.amount);el.style.left=Math.max(82,Math.min(w-82,p.x))+'px';el.style.top=Math.max(45,p.y-25)+'px'
+   el.hidden=false;s.popMark=mark;s.popTime=750
+  }
+  s.index++;s.age=0;s.hold=0
+  if(s.index===s.plan.targets.length){crawlerComplete();return}
+  crawlerReport()
+ }
+ s.raf=requestAnimationFrame(crawlerFrame)
+}
+function openCrawler(){
+ if(!data||!data.rows.length)return
+ crawlerReset()
+ const plan=crawlerPlan(data.rows),dlg=$('#crawler')
+ $('#crawler-doc-caption').textContent=$('#filename').textContent+' · '+plan.lines.length+' строк в визуальной выборке'
+ $('#crawler-lines').innerHTML=plan.lines.map(r=>`<div class="crawler-line" data-crawl-id="${esc(r.transaction_id)}"><div class="crawler-line-meta"><span>${esc(r.transaction_id)}</span><span>${esc(displayDate(r.timestamp))}</span></div><span>${esc(r.sender_account)} → ${esc(r.receiver_account)}</span><mark>${money(r.amount)}</mark></div>`).join('')
+ $('#crawler-total').textContent=money(plan.highAmount)
+ $('#crawler-total-count').textContent=plan.highCount+' из '+plan.total+' операций'
+ $('#crawler-caption').textContent=plan.highCount?`Показываем ${plan.targets.length} из ${plan.highCount} операций высокого риска в порядке времени. Остальные доступны в таблице.`:'Высокий риск в файле не найден. Паук показывает примеры операций с текущей оценкой.'
+ const elements=new Map(Array.from($('#crawler-lines').querySelectorAll('[data-crawl-id]'),el=>[el.dataset.crawlId,el]))
+ crawler={plan,dataset:data,elements,index:0,x:42,y:65,age:0,hold:0,last:0,raf:0,done:false,paused:false,flash:0,feet:Array.from({length:8},()=>({t:1})),body:{x:42,y:65,angle:0},popMark:null,popTime:0}
+ if(!dlg.open)dlg.showModal()
+ $('#crawler-paper').scrollTop=0
+ $('#crawler-speed').value='1'
+ const cv=$('#crawler-canvas');cv.hidden=false
+ const g=cv.getContext('2d')
+ if(g)g.clearRect(0,0,cv.width,cv.height)
+ crawlerReport()
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches||!g){cv.hidden=true;crawlerComplete();return}
+ crawler.raf=requestAnimationFrame(crawlerFrame)
+}
+$('#open-crawler').onclick=openCrawler
+$('#crawler-close').onclick=closeCrawler
+$('#crawler').addEventListener('close',()=>{if(!$('#crawler').open)crawlerReset()})
+$('#crawler-paper').onscroll=()=>{if(crawler?.done)$('#crawler-canvas').hidden=true}
+$('#crawler-skip').onclick=crawlerComplete
+$('#crawler-restart').onclick=openCrawler
+$('#crawler-pause').onclick=()=>{
+ const s=crawler;if(!s||s.done)return
+ s.paused=!s.paused;crawlerCancelFrame();crawlerReport()
+ if(!s.paused){s.last=0;s.raf=requestAnimationFrame(crawlerFrame)}
+}
+$('#crawler-results').onclick=()=>{
+ const high=crawler?.plan.highCount;closeCrawler();resetTableFilters();$('#filter').value=high?'high':'all';renderRows();navigate('transactions')
+}
+$('#crawler-findings').onclick=e=>{
+ const id=e.target.closest('[data-crawl-tx]')?.dataset.crawlTx
+ if(id&&lookup.has(id)){closeCrawler();inspect(id)}
+}
+$('#crawler-pdf').onclick=()=>{
+ const plan=crawler?.plan;if(!plan)return
+ closeCrawler()
+ printSheet(plan.targets,'Визуальный обзор операций',null,[],`Показано ${plan.targets.length} операций из файла (${plan.total} всего). Высокий риск во всём файле: ${plan.highCount} на ${money(plan.highAmount)}. Это выборка готового анализа.`)
+}
+
 async function load(file,source='case'){
+ closeCrawler()
  const request=++requestId
  ++labelRequest
  closeGuide()
@@ -1087,7 +1306,7 @@ $('#case-data').onclick=()=>load(null,'case')
 $('#clear-data').onclick=async()=>{
  if(!data)return
  if(!confirm('Очистить текущий набор, заметки и оценки?'))return
- ++requestId;++labelRequest;stopReplay();closeGuide();const previous=data
+ ++requestId;++labelRequest;stopReplay();closeGuide();closeCrawler();const previous=data
  data=null;assistantTarget=null;lookup.clear();caseNotes.clear();markedAccounts.clear();transactionReviews.clear();queueLimit=50;updateQueueCount();selectedChain=null;selectedGroup=null;resetChat()
  if(previous.session)post('/clear',{session:previous.session}).catch(()=>{})
  document.body.classList.remove('ready');setBusy(false)
